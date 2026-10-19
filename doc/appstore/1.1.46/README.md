@@ -26,6 +26,13 @@ propose souvent en premier : elle refuse le 1320 × 2868. Redimensionnées à
 la largeur puis rognées de 6 pixels en haut et en bas, les ratios différant
 de 0,4 % — sans déformation.
 
+## Captures iPhone à Dynamic Island, écran moyen (`iphone-6.3/`, `iphone-6.1/`)
+
+La rubrique « iPhone avec Dynamic Island (écran moyen) » couvre les 6,1 et
+6,3 pouces : 1206 × 2622 dans `iphone-6.3/` (iPhone 17, 17 Pro), 1179 × 2556
+dans `iphone-6.1/` (iPhone 16). Mêmes captures, mises à l'échelle puis
+rognées au centre — quelques pixels au plus, sans déformation.
+
 Toutes les captures sont sans canal alpha, qu'Apple refuse.
 
 ## Captures iPad (2064 × 2752, 13 pouces — iPad Pro 13")
