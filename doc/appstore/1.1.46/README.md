@@ -19,6 +19,15 @@ Apple en accepte dix au maximum ; en choisir dans cet ordre.
 | `iphone/07-modes-affichage.png` | Mode normal ou kiosque, au choix |
 | `iphone/08-mes-box.png` | Les box, en local ou par le tunnel |
 
+## Captures iPhone 6,5 pouces (1284 × 2778, dossier `iphone-6.5/`)
+
+Mêmes captures, pour la rubrique « iPhone 6,5 pouces » qu'App Store Connect
+propose souvent en premier : elle refuse le 1320 × 2868. Redimensionnées à
+la largeur puis rognées de 6 pixels en haut et en bas, les ratios différant
+de 0,4 % — sans déformation.
+
+Toutes les captures sont sans canal alpha, qu'Apple refuse.
+
 ## Captures iPad (2064 × 2752, 13 pouces — iPad Pro 13")
 
 | Fichier | Légende |
