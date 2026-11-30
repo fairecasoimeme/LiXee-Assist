@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../services/box_energy_api.dart';
 import '../services/energy_advice.dart';
 import '../services/energy_detail_service.dart';
 import '../services/tariff_compare.dart';
@@ -143,6 +144,10 @@ class PanelMonthCard extends StatelessWidget {
               ? 'Prévu ≈ ${_amount(month.projected)}'
               : 'À ce rythme : ≈ ${_amount(month.projected)} sur le mois';
       // Sans budget, on dit où le fixer : c'est la box qui le porte.
+    } else if (month.soFar > goal) {
+      note =
+          'Budget dépassé de ${_amount(month.soFar - goal)} · '
+          '≈ ${_amount(month.projected)} prévus';
     } else if (over) {
       note =
           'À ce rythme, tu dépasseras ton budget de '
@@ -470,6 +475,28 @@ class PanelSavingsView extends StatelessWidget {
               ? 'max ${tvNumber(limitVA / 1000, decimals: 1)} kVA par phase'
               : 'max ${check.subscribedKVA} kVA',
     );
+    // Triphasé : une barre par phase, quand la box donne le pic de chacune.
+    final phases =
+        phase == null
+            ? const <PhasePeak>[]
+            : (extras?.power?.phasePeaks ?? const <PhasePeak>[]);
+    final meters =
+        phases.length < 2
+            ? <Widget>[meter]
+            : [
+              for (final (i, p) in phases.indexed) ...[
+                if (i > 0) const SizedBox(height: 8),
+                PanelPeakMeter(
+                  ratio: limitVA > 0 ? p.va / limitVA : 0,
+                  leftLabel:
+                      'Phase ${p.phase} : '
+                      '${tvNumber(p.va / 1000, decimals: 1)} kVA'
+                      '${_peakWhen(p.when)}',
+                  rightLabel:
+                      'max ${tvNumber(limitVA / 1000, decimals: 1)} kVA',
+                ),
+              ],
+            ];
     // Les pics jour par jour que le kiosque a relevés (monophasé : en
     // triphasé, ils portent sur le total, pas sur une phase).
     final days = (peaks.keys.toList()..sort());
@@ -510,7 +537,8 @@ class PanelSavingsView extends StatelessWidget {
     if (check.tight) {
       color = TvColors.warn;
       text =
-          'Ton abonnement est juste : ta consommation frôle souvent le '
+          'Ton abonnement est juste : ta consommation '
+          '${check.tightOften ? 'frôle souvent' : 'a parfois atteint'} le '
           'maximum ($peak sur une minute).$often Évite d\'allumer en même '
           'temps les gros appareils (four, plaques, radiateurs), ou active la '
           'protection anti-coupure.';
@@ -551,7 +579,7 @@ class PanelSavingsView extends StatelessWidget {
             color: color,
           ),
           const SizedBox(height: 10),
-          meter,
+          ...meters,
           if (monthly != null) ...[
             const SizedBox(height: 10),
             Text(
@@ -735,9 +763,7 @@ class _TariffCard extends StatelessWidget {
     final best = r.cheapest;
     final yearMine = current == null ? null : r.costOf(current, yearly: true);
     final yearBest = r.costOf(best.option, yearly: true);
-    final paid = (extras?.daily ?? const <DailySample>[])
-        .take((extras?.daily.length ?? 1) - 1)
-        .fold<double>(0, (sum, d) => sum + d.costEur);
+    final paid = paidOver(extras?.daily ?? const [], r.days);
 
     String verdict;
     Color color;
@@ -839,9 +865,18 @@ class _TariffCard extends StatelessWidget {
               'consommation, mesurées de 22 h à 6 h, jour par jour.',
       },
       if (r.colorsKnown case final known? when known < r.days)
-        'Couleur Tempo connue pour $known jour${known > 1 ? 's' : ''} sur '
-            '${r.days} : les autres sont comptés au prix moyen de la saison.',
-      if (r.redDays == 0)
+        known == 0
+            ? 'Ta box ne connaît pas la couleur Tempo de ces jours : ils sont '
+                'comptés au prix moyen de la saison.'
+            : 'Couleur Tempo connue pour $known jour${known > 1 ? 's' : ''} sur '
+                '${r.days} : les autres sont comptés au prix moyen de la saison.',
+      // Sans couleur connue, on ne sait rien des jours rouges.
+      if (r.colorsKnown == 0)
+        'Le calcul sur un an compte '
+            '${r.seasonMeasured ? 'autant de jours rouges que la dernière saison' : '22 jours rouges'}, '
+            'l\'hiver. Si tu te chauffes à l\'électricité, ils coûteront plus '
+            'que ça.'
+      else if (r.redDays == 0)
         'Aucun jour rouge sur ces ${r.days} jours : le calcul sur un an en '
             '${r.seasonMeasured ? 'compte autant que la dernière saison' : 'compte 22'}, '
             'l\'hiver. Si tu te chauffes à l\'électricité, ils coûteront plus '
@@ -869,11 +904,12 @@ class _TariffCard extends StatelessWidget {
           ),
           const SizedBox(height: 6),
           for (final cost in r.period) row(cost),
-          if (paid > 0)
+          if (paid != null)
             Padding(
               padding: const EdgeInsets.only(top: 2),
               child: Text(
-                'Avec les prix saisis dans ta box : ${_eur(paid)}.',
+                'Avec les prix, l\'abonnement et les taxes saisis dans ta box, '
+                '${paid.days == r.days ? 'sur ces ${r.days} jours : ${_eur(paid.eur)}' : 'sur ${paid.days} jours : ${_eur(paid.eur)}, soit ${_eur(paid.eur / paid.days)} par jour${mine == null ? '' : ' (ton option : ${_eur(mine.totalEur / r.days)} par jour)'}'}.',
                 style: const TextStyle(fontSize: 12.5, color: TvColors.muted),
               ),
             ),
@@ -916,6 +952,15 @@ class _TariffCard extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Quand un pic a eu lieu : « · le 12/10/2026 », ou « · janv. 26 » si la box
+/// n'en garde que le mois.
+String _peakWhen(String? when) {
+  if (when == null || when.isEmpty) return '';
+  final m = RegExp(r'^(\d{4})-(\d{2})-(\d{2})$').firstMatch(when);
+  if (m != null) return ' · le ${m.group(3)}/${m.group(2)}/${m.group(1)}';
+  return ' · ${_monthLabel(when)}';
 }
 
 /// « 2026-11 » → « nov. 26 ».

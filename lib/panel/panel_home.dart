@@ -675,11 +675,6 @@ class _PanelSettingsScreenState extends State<PanelSettingsScreen> {
     );
     if (name == null || name.trim().isEmpty || name.trim() == box.name) return;
     await TvData.rename(box, name);
-    // La box affichée est retenue par son nom.
-    final prefs = await SharedPreferences.getInstance();
-    if (prefs.getString('panel_box') == box.name) {
-      await prefs.setString('panel_box', name.trim());
-    }
     _reload();
   }
 

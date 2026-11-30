@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
@@ -57,6 +58,7 @@ class AppMode {
     _prefs = await SharedPreferences.getInstance();
     kiosk.value = panel || (canSwitch && startInKiosk);
     await applyDisplay();
+    if (!tv) WidgetsBinding.instance.addObserver(_KeyboardWatcher());
   }
 
   // --- Réglages ------------------------------------------------------------
@@ -157,6 +159,31 @@ class AppMode {
   }
 
   static bool _immersive = false;
+
+  /// L'écran est-il censé être sans barres du système ?
+  static bool get fullscreen => _panel || _immersive;
+}
+
+/// Le clavier fait revenir les barres du système, et Android les laisse une
+/// fois qu'il se ferme : le plein écran est alors redemandé.
+class _KeyboardWatcher with WidgetsBindingObserver {
+  bool _open = false;
+
+  @override
+  void didChangeMetrics() {
+    final open = WidgetsBinding.instance.platformDispatcher.views.any(
+      (view) => view.viewInsets.bottom > 0,
+    );
+    if (open == _open) return;
+    _open = open;
+    if (open || !AppMode.fullscreen) return;
+    // Une fois le clavier vraiment parti.
+    Future.delayed(const Duration(milliseconds: 400), () {
+      if (!_open && AppMode.fullscreen) {
+        SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+      }
+    });
+  }
 }
 
 /// « 30 s », « 1 min » : un intervalle d'actualisation, en clair.

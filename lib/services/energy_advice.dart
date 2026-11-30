@@ -137,6 +137,10 @@ class SubscriptionCheck {
   /// alors juste, et le risque de coupure réel.
   final bool tight;
 
+  /// Frôle-t-elle le maximum chaque semaine ou plus souvent, ou seulement
+  /// de temps en temps ?
+  final bool tightOften;
+
   /// Le compteur publie-t-il son pic du jour ? Sinon, le pic n'est vu que
   /// lors des relevés du kiosque et peut être sous-estimé : aucun palier
   /// plus bas n'est alors conseillé, un disjoncteur qui saute coûtant
@@ -170,6 +174,7 @@ class SubscriptionCheck {
     this.suggestedKVA,
     this.measured = true,
     this.tight = false,
+    this.tightOften = false,
   });
 
   /// Jours d'observation avant de conseiller quoi que ce soit.
@@ -511,8 +516,10 @@ class EnergyAdvice {
     final sizing = phasePeak != null ? phasePeak * 3 : peak;
     bool often(int band, Set<PeakRate> rates) =>
         rates.contains(summary.rates[band]);
+    const weekly = {PeakRate.daily, PeakRate.weekly};
+    final tightOften = often(90, weekly) || often(100, weekly);
     final tight =
-        often(90, {PeakRate.daily, PeakRate.weekly}) ||
+        tightOften ||
         often(100, {PeakRate.daily, PeakRate.weekly, PeakRate.monthly});
     int? suggested;
     final rarelyHigh =
@@ -533,6 +540,7 @@ class EnergyAdvice {
       days: summary.observedDays,
       suggestedKVA: suggested,
       tight: tight,
+      tightOften: tightOften,
       phasePeakVA: phasePeak,
       phaseLimitVA: phasePeak == null ? null : summary.phaseLimitVA,
       days30Over80: summary.days30Over80,

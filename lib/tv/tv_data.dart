@@ -2,6 +2,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../screens/home_screen.dart' show resolveMdnsIP;
 import '../services/box_client.dart';
+import '../services/box_rename.dart';
 import '../services/energy_detail_service.dart';
 import '../services/home_widget_bridge.dart';
 import '../services/widget_data_service.dart';
@@ -169,6 +170,7 @@ class TvData {
     parts[0] = newName.replaceAll('|', ' ').trim();
     entries[index] = parts.join('|');
     await prefs.setStringList(_prefsKey, entries);
+    await BoxRename.move(box.name, parts[0]);
   }
 
   /// Ajoute une box, ou remplace celle qui porte déjà ce nom.

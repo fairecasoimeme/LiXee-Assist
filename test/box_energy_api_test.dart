@@ -179,6 +179,28 @@ void main() {
       expect(check.suggestedKVA, isNull);
     });
 
+    test('bilan : juste de temps en temps, ou souvent', () {
+      SubscriptionCheck check(PeakRate at90, PeakRate at100) =>
+          EnergyAdvice.subscription(
+            LinkySnapshot(
+              deviceName: 'x',
+              timestamp: DateTime.now(),
+              source: LinkySource.local,
+            ),
+            const {},
+            summary: PowerSummary(
+              subscribedVA: 18000,
+              observedDays: 60,
+              rates: {90: at90, 100: at100},
+            ),
+          )!;
+      final rarely = check(PeakRate.monthly, PeakRate.monthly);
+      expect(rarely.tight, isTrue);
+      expect(rarely.tightOften, isFalse);
+      expect(check(PeakRate.weekly, PeakRate.rare).tightOften, isTrue);
+      expect(check(PeakRate.rare, PeakRate.rare).tight, isFalse);
+    });
+
     group('triphasé', () {
       const tri =
           '{"subscribedVA":12000,"triphase":true,"bands":[50,60,70,80,90,100],'
@@ -199,6 +221,18 @@ void main() {
         expect(p.phaseLimitVA, 4000);
         expect(p.worstPhaseVa1m, 2300);
         expect(PowerSummary.fromJson(p.toJson()).worstPhaseVa1m, 2300);
+      });
+
+      test('le pire de chaque phase, avec son jour ou son mois', () {
+        final p = PowerSummary.parse(tri)!;
+        // La phase 1 a fait pire en janvier que sur les 90 derniers jours.
+        const peaks = [
+          (phase: 1, va: 2300, when: '2026-01'),
+          (phase: 2, va: 1500, when: '2026-10-11'),
+          (phase: 3, va: 900, when: '2026-10-10'),
+        ];
+        expect(p.phasePeaks, peaks);
+        expect(PowerSummary.fromJson(p.toJson()).phasePeaks, peaks);
       });
 
       test('le palier se juge sur la phase, pas sur le total', () {

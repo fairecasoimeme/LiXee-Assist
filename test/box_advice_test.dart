@@ -200,6 +200,26 @@ void main() {
     });
   });
 
+  group('la box a-t-elle la route ?', () {
+    bool? verdict(String? body, {bool failed = false, bool answered = true}) =>
+        EnergyDetailService.adviceVerdict(
+          body: body,
+          failed: failed,
+          boxAnswered: answered,
+        );
+
+    test('une réponse tranche', () {
+      expect(verdict(_full), isTrue);
+      expect(verdict('<html>Login</html>'), isFalse);
+      expect(verdict(null), isFalse);
+    });
+
+    test('un délai dépassé ne prouve rien', () {
+      expect(verdict(null, failed: true), isNull);
+      expect(verdict(null, answered: false), isNull);
+    });
+  });
+
   group('le kiosque affiche la box sans recalculer', () {
     // De quoi faire un calcul local tout différent : heures pleines d'un
     // jour rouge, 30 heures relevées.

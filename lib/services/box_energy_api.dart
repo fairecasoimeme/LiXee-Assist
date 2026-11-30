@@ -235,6 +235,10 @@ class ApiShedding {
 /// Fréquence à laquelle une tranche de puissance est atteinte.
 enum PeakRate { daily, weekly, monthly, rare, never, unknown }
 
+/// Le plus fort appel d'une phase, en VA sur une minute, et quand : un jour
+/// (« 2026-10-12 ») ou, s'il est plus ancien, un mois (« 2026-01 »).
+typedef PhasePeak = ({int phase, int va, String? when});
+
 /// `GET /api/power/summary` : de quoi juger l'abonnement.
 class PowerSummary {
   final int subscribedVA;
@@ -260,7 +264,11 @@ class PowerSummary {
   final bool threePhase;
   final int? worstPhaseVa1m;
 
+  /// Le pire de chaque phase, en triphasé.
+  final List<PhasePeak> phasePeaks;
+
   const PowerSummary({
+    this.phasePeaks = const [],
     required this.subscribedVA,
     this.worstVa1m,
     this.worstVa10m,
@@ -283,6 +291,11 @@ class PowerSummary {
     if (days30Over80 != null) 'days30Over80': days30Over80,
     if (threePhase) 'threePhase': true,
     if (worstPhaseVa1m != null) 'phaseVa1m': worstPhaseVa1m,
+    if (phasePeaks.isNotEmpty)
+      'phasePeaks': [
+        for (final p in phasePeaks)
+          {'p': p.phase, 'va': p.va, if (p.when != null) 'at': p.when},
+      ],
   };
 
   factory PowerSummary.fromJson(Map<String, dynamic> json) => PowerSummary(
@@ -293,6 +306,15 @@ class PowerSummary {
     days30Over80: json['days30Over80'] as int?,
     threePhase: json['threePhase'] == true,
     worstPhaseVa1m: json['phaseVa1m'] as int?,
+    phasePeaks: [
+      for (final p in (json['phasePeaks'] as List? ?? const []))
+        if (p is Map)
+          (
+            phase: p['p'] as int? ?? 0,
+            va: p['va'] as int? ?? 0,
+            when: p['at'] as String?,
+          ),
+    ],
     rates: {
       for (final MapEntry(:key, :value)
           in (json['rates'] as Map? ?? const {}).entries)
@@ -331,24 +353,31 @@ class PowerSummary {
     }
 
     // Triphasé : le pire de chaque phase, sur 90 jours et par mois.
-    int? worstPhase(String field) {
-      int? best;
-      void take(Object? phases) {
-        for (final p in (phases is List ? phases : const [])) {
+    List<PhasePeak> worstPhases(String field) {
+      final best = <int, PhasePeak>{};
+      void take(Object? phases, [String? month]) {
+        for (final (i, p) in (phases is List ? phases : const []).indexed) {
           if (p is! Map) continue;
           final raw = p[field];
           final v = _int(raw is Map ? raw['va'] : raw);
-          if (v != null && v > 0 && (best == null || v > best!)) best = v;
+          if (v == null || v <= 0) continue;
+          final phase = _int(p['phase']) ?? i + 1;
+          if (v <= (best[phase]?.va ?? 0)) continue;
+          final date = raw is Map ? raw['date']?.toString() : month;
+          best[phase] = (phase: phase, va: v, when: date);
         }
       }
 
       final w = root['worst'];
       if (w is Map) take(w['phases']);
       for (final m in (root['months'] as List? ?? const [])) {
-        if (m is Map) take(m['phases']);
+        if (m is Map) take(m['phases'], m['month']?.toString());
       }
-      return best;
+      return best.values.toList()..sort((a, b) => a.phase.compareTo(b.phase));
     }
+
+    final phasePeaks =
+        root['triphase'] == true ? worstPhases('va1m') : const <PhasePeak>[];
 
     var observed = 0;
     int? days30Over80;
@@ -374,7 +403,11 @@ class PowerSummary {
       rates: rates,
       days30Over80: days30Over80,
       threePhase: root['triphase'] == true,
-      worstPhaseVa1m: root['triphase'] == true ? worstPhase('va1m') : null,
+      worstPhaseVa1m:
+          phasePeaks.isEmpty
+              ? null
+              : phasePeaks.map((p) => p.va).reduce((a, b) => b > a ? b : a),
+      phasePeaks: phasePeaks,
     );
   }
 }

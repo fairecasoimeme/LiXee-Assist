@@ -603,10 +603,28 @@ class EnergyDetailService {
   static final Map<String, DateTime> _lastFetch = {};
   static final Map<String, DateTime> _lastTariff = {};
 
-  /// Les box qui ont `/api/energy/advice` (v3.3) : `false` pour une box qui
-  /// ne l'a pas, absente tant que la question n'est pas tranchée. Comme les
-  /// routes v2.26, la route n'est pas réessayée à chaque relevé.
-  static final Map<String, bool> _hasAdvice = {};
+  /// Quand une box a répondu ne pas avoir `/api/energy/advice` (avant la
+  /// v3.3). La route n'est réessayée qu'une heure plus tard : un kiosque
+  /// reste allumé des semaines, et sa box peut être mise à jour entre-temps.
+  static final Map<String, DateTime> _noAdviceAt = {};
+  static const _adviceRetry = Duration(hours: 1);
+
+  /// La première comparaison des tarifs lit un mois d'archives sur la box :
+  /// les trois secondes d'une requête locale peuvent ne pas suffire.
+  static const _adviceTimeout = Duration(seconds: 10);
+
+  /// La box a-t-elle la route des conseils ? `null` tant que rien ne le dit :
+  /// une requête restée sans réponse ([failed]) ne prouve rien, même si la
+  /// box répond par ailleurs.
+  @visibleForTesting
+  static bool? adviceVerdict({
+    required String? body,
+    required bool failed,
+    required bool boxAnswered,
+  }) {
+    if (body != null) return BoxAdvice.parse(body) != null;
+    return failed || !boxAnswered ? null : false;
+  }
 
   /// Une requête dont l'échec ne coûte qu'une partie vide.
   static Future<String?> _get(BoxRoute route, String path) async {
@@ -656,14 +674,28 @@ class EnergyDetailService {
       // Les conseils de la box, s'il elle sait les calculer : avant le reste,
       // dont ils dispensent des alertes.
       String? adviceBody;
-      if (full && _hasAdvice[device.key] != false) {
-        adviceBody = await _get(reached, '/api/energy/advice');
+      var adviceFailed = false;
+      final absentAt = _noAdviceAt[device.key];
+      final askAdvice =
+          full &&
+          (absentAt == null ||
+              DateTime.now().difference(absentAt) >= _adviceRetry);
+      if (askAdvice) {
+        try {
+          adviceBody = await BoxClient.get(
+            reached.withTimeout(
+              reached.timeout > _adviceTimeout
+                  ? reached.timeout
+                  : _adviceTimeout,
+            ),
+            '/api/energy/advice',
+          );
+        } catch (e) {
+          adviceFailed = true;
+          print('[ENERGY] /api/energy/advice: ${e.runtimeType}');
+        }
       }
       final advice = adviceBody == null ? null : BoxAdvice.parse(adviceBody);
-      // Une réponse qui n'est pas la sienne tranche ; un silence peut venir
-      // du tunnel, et n'est tranché qu'avec la réponse au tarif plus bas.
-      if (advice != null) _hasAdvice[device.key] = true;
-      if (adviceBody != null && advice == null) _hasAdvice[device.key] = false;
 
       var extras =
           full
@@ -693,11 +725,23 @@ class EnergyDetailService {
         print('[ENERGY] /api/tariff: ${e.runtimeType}');
       }
       // La box répond, mais pas à la route des conseils : box ancienne, dont
-      // l'application refait les calculs.
-      if (full && adviceBody == null && tariffAnswered && known?.advice == null) {
-        _hasAdvice.putIfAbsent(device.key, () => false);
+      // l'application refait les calculs. Des conseils déjà reçus ne sont
+      // abandonnés qu'une fois trop vieux.
+      if (askAdvice) {
+        final has = adviceVerdict(
+          body: adviceBody,
+          failed: adviceFailed,
+          boxAnswered: tariffAnswered,
+        );
+        if (has == true) _noAdviceAt.remove(device.key);
+        if (has == false && extras.advice == null) {
+          _noAdviceAt[device.key] = DateTime.now();
+        }
       }
-      if (_hasAdvice[device.key] == false && extras.advice != null) {
+      if (extras.advice case final kept?
+          when full &&
+              advice == null &&
+              DateTime.now().difference(kept.receivedAt) >= _adviceRetry) {
         extras = extras.withAdvice(null);
       }
       final prefs = await SharedPreferences.getInstance();

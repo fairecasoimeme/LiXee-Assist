@@ -17,6 +17,7 @@ import 'services/session_manager.dart';
 import 'services/session_pool.dart';
 import 'services/push_backend.dart';
 import 'services/push_register_service.dart';
+import 'services/box_client.dart';
 import 'services/widget_data_service.dart';
 import 'services/action_group_service.dart';
 import 'services/device_control_service.dart';
@@ -680,7 +681,10 @@ Future<void> checkDeviceStatusBackground() async {
         deviceUrl = resolvedUrl;
       } else {
         // mDNS (.local) : résolution nécessaire
-        String? ip = await resolveMdnsIP(deviceName);
+        // Par l'adresse : le nom de la box n'est qu'un libellé.
+        String? ip = await resolveMdnsIP(
+          BoxClient.mdnsName(candidate) ?? deviceName,
+        );
         if (ip != null) {
           deviceUrl = "http://$ip";
         }
