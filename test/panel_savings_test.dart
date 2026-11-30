@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:zigpower_connect/panel/panel_minicharts.dart';
 import 'package:zigpower_connect/panel/panel_savings.dart';
 import 'package:zigpower_connect/services/box_advice.dart';
 import 'package:zigpower_connect/services/box_energy_api.dart';
@@ -9,7 +10,10 @@ import 'package:zigpower_connect/services/energy_detail_service.dart';
 import 'package:zigpower_connect/services/widget_data_service.dart';
 
 /// Un abonnement triphasé de 18 kVA, vu par la box.
-EnergyExtras _threePhase({List<PhasePeak> peaks = const []}) => EnergyExtras(
+EnergyExtras _threePhase({
+  List<PhasePeak> peaks = const [],
+  String phases = '[]',
+}) => EnergyExtras(
   power: PowerSummary(
     subscribedVA: 18000,
     threePhase: true,
@@ -21,6 +25,7 @@ EnergyExtras _threePhase({List<PhasePeak> peaks = const []}) => EnergyExtras(
     '{"at":1,"alerts":[],"subscription":{"kva":18,"peakVA":12000,"days":40,'
     '"tight":true,"suggestedKva":null,"phasePeakVA":7600,"phaseLimitVA":6000,'
     '"days30Over80":2,"basis":"phase","limitVA":6000,"months":[],'
+    '"phases":$phases,'
     '"text":"Ton abonnement de 18 kVA est juste."}}',
   ),
 );
@@ -108,9 +113,9 @@ void main() {
       tester,
       _threePhase(
         peaks: const [
-          (phase: 1, va: 7600, when: '2026-11-24'),
-          (phase: 2, va: 3100, when: '2026-11-20'),
-          (phase: 3, va: 4500, when: '2026-01'),
+          (phase: 1, va: 7600, when: '2026-11-24', legacy: false),
+          (phase: 2, va: 3100, when: '2026-11-20', legacy: false),
+          (phase: 3, va: 4500, when: '2026-01', legacy: false),
         ],
       ),
     );
@@ -119,6 +124,64 @@ void main() {
     expect(find.text('Phase 3 : 4,5 kVA · janv. 26'), findsOneWidget);
     expect(find.text('max 6,0 kVA'), findsNWidgets(3));
     expect(find.textContaining('Ta phase la plus chargée'), findsNothing);
+    expect(find.textContaining('surestimé'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('les pics de la box v3.4 passent avant, l\'ancien est signalé', (
+    tester,
+  ) async {
+    await _pump(
+      tester,
+      _threePhase(
+        peaks: const [(phase: 1, va: 9999, when: '2026-11-24', legacy: false)],
+        phases:
+            '[{"phase":1,"va":7600,"at":"2026-11-24","legacy":true},'
+            '{"phase":2,"va":3100,"at":null}]',
+      ),
+    );
+    expect(find.text('Phase 1 : 7,6 kVA · le 24/11/2026 *'), findsOneWidget);
+    expect(find.text('Phase 2 : 3,1 kVA'), findsOneWidget);
+    expect(find.textContaining('avant la v3.4'), findsOneWidget);
+    final meters = tester.widgetList<PanelPeakMeter>(
+      find.byType(PanelPeakMeter),
+    );
+    expect([for (final m in meters) m.uncertain], [true, false]);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('abonnement non saisi : dit, et l\'écart expliqué', (
+    tester,
+  ) async {
+    const cost =
+        '[{"option":"base","kva":9,"energy":110.17,"subscription":8.54}]';
+    await _pump(
+      tester,
+      EnergyExtras(
+        daily: [for (var d = 1; d <= 14; d++) DailySample(d, 11, 9000, 8)],
+      ).withAdvice(
+        BoxAdvice.parse(
+          '{"at":1,"alerts":[],"month":{"soFar":90,"projected":180,'
+          '"unit":"EUR","daily":[],"subscriptionMissing":true},'
+          '"tariffs":{"current":"base","days":13,"offPeakShare":0.3,'
+          '"offPeakSource":"hours","redDays":0,"whiteDays":0,'
+          '"period":$cost,"year":$cost,"cheapest":"base","text":"x"}}',
+        ),
+      ),
+      subscribedA: 45,
+    );
+    expect(
+      find.textContaining('Dans la box : Config, Énergie'),
+      findsOneWidget,
+    );
+    expect(
+      find.textContaining('énergie seule de ton option : 110 €'),
+      findsOneWidget,
+    );
+    expect(
+      find.textContaining('Avec les prix et les taxes saisis'),
+      findsOneWidget,
+    );
     expect(tester.takeException(), isNull);
   });
 

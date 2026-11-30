@@ -237,7 +237,9 @@ enum PeakRate { daily, weekly, monthly, rare, never, unknown }
 
 /// Le plus fort appel d'une phase, en VA sur une minute, et quand : un jour
 /// (« 2026-10-12 ») ou, s'il est plus ancien, un mois (« 2026-01 »).
-typedef PhasePeak = ({int phase, int va, String? when});
+/// [legacy] : calculé comme avant la v3.4 en historique triphasé, et
+/// peut-être surestimé.
+typedef PhasePeak = ({int phase, int va, String? when, bool legacy});
 
 /// `GET /api/power/summary` : de quoi juger l'abonnement.
 class PowerSummary {
@@ -294,7 +296,12 @@ class PowerSummary {
     if (phasePeaks.isNotEmpty)
       'phasePeaks': [
         for (final p in phasePeaks)
-          {'p': p.phase, 'va': p.va, if (p.when != null) 'at': p.when},
+          {
+            'p': p.phase,
+            'va': p.va,
+            if (p.when != null) 'at': p.when,
+            if (p.legacy) 'legacy': true,
+          },
       ],
   };
 
@@ -313,6 +320,7 @@ class PowerSummary {
             phase: p['p'] as int? ?? 0,
             va: p['va'] as int? ?? 0,
             when: p['at'] as String?,
+            legacy: p['legacy'] == true,
           ),
     ],
     rates: {
@@ -355,7 +363,7 @@ class PowerSummary {
     // Triphasé : le pire de chaque phase, sur 90 jours et par mois.
     List<PhasePeak> worstPhases(String field) {
       final best = <int, PhasePeak>{};
-      void take(Object? phases, [String? month]) {
+      void take(Object? phases, [Map? month]) {
         for (final (i, p) in (phases is List ? phases : const []).indexed) {
           if (p is! Map) continue;
           final raw = p[field];
@@ -363,15 +371,22 @@ class PowerSummary {
           if (v == null || v <= 0) continue;
           final phase = _int(p['phase']) ?? i + 1;
           if (v <= (best[phase]?.va ?? 0)) continue;
-          final date = raw is Map ? raw['date']?.toString() : month;
-          best[phase] = (phase: phase, va: v, when: date);
+          best[phase] = (
+            phase: phase,
+            va: v,
+            when: (raw is Map ? raw['date'] : month?['month'])?.toString(),
+            legacy:
+                raw is Map
+                    ? raw['legacy'] == true
+                    : month?['phasesLegacy'] == true,
+          );
         }
       }
 
       final w = root['worst'];
       if (w is Map) take(w['phases']);
       for (final m in (root['months'] as List? ?? const [])) {
-        if (m is Map) take(m['phases'], m['month']?.toString());
+        if (m is Map) take(m['phases'], m);
       }
       return best.values.toList()..sort((a, b) => a.phase.compareTo(b.phase));
     }

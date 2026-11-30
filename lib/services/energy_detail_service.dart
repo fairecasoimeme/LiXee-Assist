@@ -603,6 +603,11 @@ class EnergyDetailService {
   static final Map<String, DateTime> _lastFetch = {};
   static final Map<String, DateTime> _lastTariff = {};
 
+  /// Une box v3.4 redonne le risque de coupure avec la météo : la relire
+  /// chaque minute. Un peu moins, pour ne pas sauter un relevé du kiosque.
+  static const _weatherInterval = Duration(seconds: 50);
+  static final Map<String, DateTime> _lastWeather = {};
+
   /// Quand une box a répondu ne pas avoir `/api/energy/advice` (avant la
   /// v3.3). La route n'est réessayée qu'une heure plus tard : un kiosque
   /// reste allumé des semaines, et sa box peut être mise à jour entre-temps.
@@ -652,9 +657,9 @@ class EnergyDetailService {
     }
   }
 
-  /// Relève la box si c'est le moment : le tarif toutes les deux minutes,
-  /// le reste toutes les dix. `null` si rien n'était dû, ou si la box n'a
-  /// pas répondu. [route] n'est appelé que si un relevé est dû.
+  /// Relève la box si c'est le moment : le tarif toutes les deux minutes
+  /// (le risque de coupure chaque minute en v3.4), le reste toutes les dix.
+  /// `null` si rien n'était dû, ou si la box n'a pas répondu. [route] n'est appelé que si un relevé est dû.
   static Future<EnergyExtras?> refreshIfDue(
     BoxDevice device,
     EnergyExtras? previous,
@@ -666,12 +671,15 @@ class EnergyDetailService {
     }
 
     final full = due(_lastFetch, _interval);
-    if (!full && !due(_lastTariff, _tariffInterval)) return null;
+    final tariffDue = full || due(_lastTariff, _tariffInterval);
+    final liveRisk = previous?.advice?.liveRisk ?? false;
+    final weatherDue = liveRisk && due(_lastWeather, _weatherInterval);
+    if (!tariffDue && !weatherDue) return null;
     final reached = await route();
     if (reached == null) return null;
     try {
       final known = previous ?? await read(device.name);
-      // Les conseils de la box, s'il elle sait les calculer : avant le reste,
+      // Les conseils de la box, si elle sait les calculer : avant le reste,
       // dont ils dispensent des alertes.
       String? adviceBody;
       var adviceFailed = false;
@@ -703,15 +711,21 @@ class EnergyDetailService {
               : (known ?? const EnergyExtras());
       if (full) _lastFetch[device.key] = DateTime.now();
       if (advice != null) {
-        extras = extras.withAdvice(advice);
+        extras = extras.withAdvice(advice.following(known?.advice));
+        _lastWeather[device.key] = DateTime.now();
       } else if (!full && extras.advice != null) {
-        // Entre deux relevés complets, la météo de l'électricité seule.
+        // Entre deux relevés complets, la météo de l'électricité seule, et
+        // le risque de coupure d'une box v3.4.
         final body = await _get(reached, '/api/energy/advice?part=weather');
-        if (body != null) extras = extras.withAdvice(extras.advice!.withWeather(body));
+        if (body != null) {
+          extras = extras.withAdvice(extras.advice!.withWeather(body));
+          _lastWeather[device.key] = DateTime.now();
+        }
       }
       var tariffAnswered = false;
       try {
-        final body = await BoxClient.get(reached, '/api/tariff');
+        final body =
+            tariffDue ? await BoxClient.get(reached, '/api/tariff') : null;
         tariffAnswered = body != null;
         // Une réponse vide ou illisible — le tunnel coupe parfois — garde le
         // tarif connu : sans cela, le bandeau du tarif apparaissait puis

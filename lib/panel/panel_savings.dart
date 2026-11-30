@@ -207,6 +207,12 @@ class PanelMonthCard extends StatelessWidget {
             ),
           ),
           if (!compact && days.length >= 2) ..._days(),
+          if (!compact && month.subscriptionMissing)
+            const Text(
+              'L\'abonnement n\'est pas saisi : les coûts sont sous-estimés. '
+              'Dans la box : Config, Énergie.',
+              style: TextStyle(fontSize: 12, color: TvColors.warn),
+            ),
           // Le budget se règle sur la box, où il sert aussi à son alerte
           // de dépassement : on dit où le trouver.
           if (goal == 0 && month.euros && !compact)
@@ -475,25 +481,37 @@ class PanelSavingsView extends StatelessWidget {
               ? 'max ${tvNumber(limitVA / 1000, decimals: 1)} kVA par phase'
               : 'max ${check.subscribedKVA} kVA',
     );
-    // Triphasé : une barre par phase, quand la box donne le pic de chacune.
+    // Triphasé : une barre par phase, quand la box donne le pic de chacune,
+    // dans ses conseils (v3.4) ou dans son bilan de puissance.
     final phases =
         phase == null
             ? const <PhasePeak>[]
+            : check.phasePeaks.isNotEmpty
+            ? check.phasePeaks
             : (extras?.power?.phasePeaks ?? const <PhasePeak>[]);
+    final legacy = phases.any((p) => p.legacy);
     final meters =
-        phases.length < 2
+        phases.isEmpty
             ? <Widget>[meter]
             : [
               for (final (i, p) in phases.indexed) ...[
                 if (i > 0) const SizedBox(height: 8),
                 PanelPeakMeter(
                   ratio: limitVA > 0 ? p.va / limitVA : 0,
+                  uncertain: p.legacy,
                   leftLabel:
                       'Phase ${p.phase} : '
                       '${tvNumber(p.va / 1000, decimals: 1)} kVA'
-                      '${_peakWhen(p.when)}',
+                      '${_peakWhen(p.when)}${p.legacy ? ' *' : ''}',
                   rightLabel:
                       'max ${tvNumber(limitVA / 1000, decimals: 1)} kVA',
+                ),
+              ],
+              if (legacy) ...[
+                const SizedBox(height: 6),
+                const Text(
+                  '* Mesuré avant la v3.4 de ta box : peut être surestimé.',
+                  style: TextStyle(fontSize: 12, color: TvColors.muted),
                 ),
               ],
             ];
@@ -532,14 +550,21 @@ class PanelSavingsView extends StatelessWidget {
               ],
             )
             : null;
+    // La box le dit (v3.4) ; sinon, d'après son bilan de puissance.
+    final power = extras?.power;
+    final often90 =
+        check.tightOften ?? (power == null || EnergyAdvice.tightOften(power));
+    // Un pic de l'ancien calcul n'est pas un dépassement certain.
+    final unsure = phases.any((p) => p.legacy && p.va == phase);
+    final measuredPeak = unsure ? '$peak, peut-être surestimé' : peak;
     String text;
     final Color color;
     if (check.tight) {
       color = TvColors.warn;
       text =
           'Ton abonnement est juste : ta consommation '
-          '${check.tightOften ? 'frôle souvent' : 'a parfois atteint'} le '
-          'maximum ($peak sur une minute).$often Évite d\'allumer en même '
+          '${often90 ? 'frôle souvent' : 'a parfois atteint'} le '
+          'maximum ($measuredPeak sur une minute).$often Évite d\'allumer en même '
           'temps les gros appareils (four, plaques, radiateurs), ou active la '
           'protection anti-coupure.';
     } else if (check.suggestedKVA case final suggested?) {
@@ -764,6 +789,7 @@ class _TariffCard extends StatelessWidget {
     final yearMine = current == null ? null : r.costOf(current, yearly: true);
     final yearBest = r.costOf(best.option, yearly: true);
     final paid = paidOver(extras?.daily ?? const [], r.days);
+    final missing = extras?.advice?.month?.subscriptionMissing ?? false;
 
     String verdict;
     Color color;
@@ -908,10 +934,18 @@ class _TariffCard extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.only(top: 2),
               child: Text(
-                'Avec les prix, l\'abonnement et les taxes saisis dans ta box, '
+                'Avec les prix${missing ? '' : ', l\'abonnement'} et les taxes saisis dans ta box, '
                 '${paid.days == r.days ? 'sur ces ${r.days} jours : ${_eur(paid.eur)}' : 'sur ${paid.days} jours : ${_eur(paid.eur)}, soit ${_eur(paid.eur / paid.days)} par jour${mine == null ? '' : ' (ton option : ${_eur(mine.totalEur / r.days)} par jour)'}'}.',
                 style: const TextStyle(fontSize: 12.5, color: TvColors.muted),
               ),
+            ),
+          // L'écart vient alors surtout de là : on le dit, avec ce qui se
+          // compare vraiment.
+          if (paid != null && missing)
+            Text(
+              'L\'abonnement n\'est pas saisi dans ta box : les coûts sont '
+              'sous-estimés.${mine == null ? '' : ' À comparer à l\'énergie seule de ton option : ${paid.days == r.days ? _eur(mine.energyEur) : '${_eur(mine.energyEur / r.days)} par jour'}.'}',
+              style: const TextStyle(fontSize: 12.5, color: TvColors.warn),
             ),
           const SizedBox(height: 6),
           Text(

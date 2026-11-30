@@ -200,6 +200,79 @@ void main() {
     });
   });
 
+  group('box v3.4', () {
+    const risk =
+        '"cutRisk":{"level":"high","label":"Élevé","ratio":0.95,'
+        '"averaged":false,"phase":2,"text":"Éteins un appareil."}';
+
+    test('le risque de coupure suit la météo, sans recalcul', () {
+      final old = DateTime.now().subtract(const Duration(minutes: 9));
+      final a = BoxAdvice.parse(_full, receivedAt: old)!;
+      final b = a.withWeather('{"at":2,$risk}');
+      expect(b.liveRisk, isTrue);
+      expect(b.receivedAt, old);
+      // La charge de la minute dirait autre chose : elle n'est plus lue.
+      final extras = EnergyExtras(
+        minuteLoad: 10,
+        minuteAt: DateTime.now(),
+      ).withAdvice(b);
+      final shown = EnergyAdvice.cutRisk(_snapshot(power: 900), extras)!;
+      expect(shown.level, RiskLevel.high);
+      expect(shown.phase, 2);
+    });
+
+    test('trop vieux, il disparaît plutôt que d\'être recalculé', () {
+      final stale = BoxAdvice.fromMap(
+        jsonDecode(_full) as Map<String, dynamic>,
+        DateTime.now().subtract(const Duration(minutes: 7)),
+        liveRisk: true,
+      );
+      final extras = EnergyExtras(
+        minuteLoad: 10,
+        minuteAt: DateTime.now(),
+      ).withAdvice(stale);
+      expect(EnergyAdvice.cutRisk(_snapshot(power: 900), extras), isNull);
+    });
+
+    test('champ absent de la météo : comme avant', () {
+      final a = BoxAdvice.parse(_full)!;
+      final b = a.withWeather('{"at":2}');
+      expect(b.liveRisk, isFalse);
+      expect(b.riskAt, a.riskAt);
+      expect(b.cutRisk!.ratio, 0.74);
+    });
+
+    test('une réponse complète garde la source, et l\'enregistrement aussi', () {
+      final live = BoxAdvice.parse(_full)!.withWeather('{"at":2,$risk}');
+      final next = BoxAdvice.parse(_full)!.following(live);
+      expect(next.liveRisk, isTrue);
+      expect(BoxAdvice.parse(_full)!.following(null).liveRisk, isFalse);
+      expect(BoxAdvice.fromJson(live.toJson())!.liveRisk, isTrue);
+    });
+
+    test('souvent ou parfois, pics par phase, abonnement non saisi', () {
+      final body = jsonDecode(_full) as Map<String, dynamic>;
+      expect(BoxAdvice.parse(_full)!.subscription!.tightOften, isNull);
+      expect(BoxAdvice.parse(_full)!.subscription!.phasePeaks, isEmpty);
+      expect(BoxAdvice.parse(_full)!.month!.subscriptionMissing, isFalse);
+      (body['subscription'] as Map).addAll(<String, dynamic>{
+        'tightOften': false,
+        'phases': [
+          {'phase': 1, 'va': 7600, 'at': '2026-11-24', 'legacy': true},
+          {'phase': 3, 'va': 4500, 'at': null},
+        ],
+      });
+      (body['month'] as Map)['subscriptionMissing'] = true;
+      final a = BoxAdvice.parse(jsonEncode(body))!;
+      expect(a.subscription!.tightOften, isFalse);
+      expect(a.subscription!.phasePeaks, [
+        (phase: 1, va: 7600, when: '2026-11-24', legacy: true),
+        (phase: 3, va: 4500, when: null, legacy: false),
+      ]);
+      expect(a.month!.subscriptionMissing, isTrue);
+    });
+  });
+
   group('la box a-t-elle la route ?', () {
     bool? verdict(String? body, {bool failed = false, bool answered = true}) =>
         EnergyDetailService.adviceVerdict(

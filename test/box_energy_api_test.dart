@@ -227,12 +227,32 @@ void main() {
         final p = PowerSummary.parse(tri)!;
         // La phase 1 a fait pire en janvier que sur les 90 derniers jours.
         const peaks = [
-          (phase: 1, va: 2300, when: '2026-01'),
-          (phase: 2, va: 1500, when: '2026-10-11'),
-          (phase: 3, va: 900, when: '2026-10-10'),
+          (phase: 1, va: 2300, when: '2026-01', legacy: false),
+          (phase: 2, va: 1500, when: '2026-10-11', legacy: false),
+          (phase: 3, va: 900, when: '2026-10-10', legacy: false),
         ];
         expect(p.phasePeaks, peaks);
         expect(PowerSummary.fromJson(p.toJson()).phasePeaks, peaks);
+      });
+
+      test('les pics de l\'ancien calcul sont marqués (v3.4)', () {
+        final p =
+            PowerSummary.parse(
+              tri
+                  .replaceFirst(
+                    '"va":1500,"date":"2026-10-11"',
+                    '"va":1500,"date":"2026-10-11","legacy":true',
+                  )
+                  .replaceFirst(
+                    '"month":"2026-01"',
+                    '"month":"2026-01","phasesLegacy":true',
+                  ),
+            )!;
+        expect([for (final x in p.phasePeaks) x.legacy], [true, true, false]);
+        expect(
+          PowerSummary.fromJson(p.toJson()).phasePeaks,
+          p.phasePeaks,
+        );
       });
 
       test('le palier se juge sur la phase, pas sur le total', () {

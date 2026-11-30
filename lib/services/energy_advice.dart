@@ -108,12 +108,17 @@ class MonthOutlook {
   final double? budget;
   final List<double> daily;
 
+  /// Des prix du kWh sont saisis sur la box, mais pas l'abonnement (v3.4) :
+  /// les coûts sont sous-estimés.
+  final bool subscriptionMissing;
+
   const MonthOutlook(
     this.soFar,
     this.projected, {
     required this.euros,
     this.budget,
     this.daily = const [],
+    this.subscriptionMissing = false,
   });
 }
 
@@ -138,8 +143,11 @@ class SubscriptionCheck {
   final bool tight;
 
   /// Frôle-t-elle le maximum chaque semaine ou plus souvent, ou seulement
-  /// de temps en temps ?
-  final bool tightOften;
+  /// de temps en temps ? `null` si la box ne le dit pas (avant la v3.4).
+  final bool? tightOften;
+
+  /// Le pic de chaque phase, en triphasé.
+  final List<PhasePeak> phasePeaks;
 
   /// Le compteur publie-t-il son pic du jour ? Sinon, le pic n'est vu que
   /// lors des relevés du kiosque et peut être sous-estimé : aucun palier
@@ -174,7 +182,8 @@ class SubscriptionCheck {
     this.suggestedKVA,
     this.measured = true,
     this.tight = false,
-    this.tightOften = false,
+    this.tightOften,
+    this.phasePeaks = const [],
   });
 
   /// Jours d'observation avant de conseiller quoi que ce soit.
@@ -247,6 +256,11 @@ class EnergyAdvice {
   /// dix minutes : au-delà de cet âge, la moyenne sur une minute relue à
   /// chaque relevé dit mieux ce qui se passe.
   static const boxRiskMaxAge = Duration(minutes: 2);
+
+  /// Depuis la v3.4, la box le donne à chaque relevé, et elle en est la
+  /// seule source : il vaut jusqu'au relevé suivant, cinq minutes plus tard
+  /// au réglage le plus lent du kiosque.
+  static const liveRiskMaxAge = Duration(minutes: 6);
 
   static String _day(TempoColor color) => switch (color) {
     TempoColor.blue => 'jour bleu',
@@ -373,9 +387,10 @@ class EnergyAdvice {
   /// 90 % agir. En triphasé, c'est la phase la plus chargée qui compte, sur
   /// son tiers de l'abonnement.
   static CutRisk? cutRisk(LinkySnapshot snapshot, EnergyExtras? extras) {
-    if (extras?.advice case final box?
-        when DateTime.now().difference(box.receivedAt) < boxRiskMaxAge) {
-      return box.cutRisk;
+    if (extras?.advice case final box?) {
+      final age = DateTime.now().difference(box.riskAt);
+      if (box.liveRisk) return age < liveRiskMaxAge ? box.cutRisk : null;
+      if (age < boxRiskMaxAge) return box.cutRisk;
     }
     RiskLevel level(double ratio) =>
         ratio >= 0.9
@@ -504,6 +519,13 @@ class EnergyAdvice {
     );
   }
 
+  /// La consommation frôle-t-elle le maximum chaque semaine ou plus souvent ?
+  static bool tightOften(PowerSummary summary) {
+    const weekly = {PeakRate.daily, PeakRate.weekly};
+    return weekly.contains(summary.rates[90]) ||
+        weekly.contains(summary.rates[100]);
+  }
+
   /// Le bilan d'après les mesures de la box (v2.26) : la moyenne sur une
   /// minute, celle qui fait couper le compteur, sur jusqu'à deux ans.
   static SubscriptionCheck _fromSummary(PowerSummary summary) {
@@ -516,10 +538,9 @@ class EnergyAdvice {
     final sizing = phasePeak != null ? phasePeak * 3 : peak;
     bool often(int band, Set<PeakRate> rates) =>
         rates.contains(summary.rates[band]);
-    const weekly = {PeakRate.daily, PeakRate.weekly};
-    final tightOften = often(90, weekly) || often(100, weekly);
+    final frequent = tightOften(summary);
     final tight =
-        tightOften ||
+        frequent ||
         often(100, {PeakRate.daily, PeakRate.weekly, PeakRate.monthly});
     int? suggested;
     final rarelyHigh =
@@ -540,7 +561,8 @@ class EnergyAdvice {
       days: summary.observedDays,
       suggestedKVA: suggested,
       tight: tight,
-      tightOften: tightOften,
+      tightOften: frequent,
+      phasePeaks: summary.phasePeaks,
       phasePeakVA: phasePeak,
       phaseLimitVA: phasePeak == null ? null : summary.phaseLimitVA,
       days30Over80: summary.days30Over80,

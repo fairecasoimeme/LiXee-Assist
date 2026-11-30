@@ -168,8 +168,12 @@ class PanelPeakMeter extends StatelessWidget {
   final String leftLabel;
   final String rightLabel;
 
+  /// Valeur incertaine : montrée en gris, sans crier au dépassement.
+  final bool uncertain;
+
   const PanelPeakMeter({
     super.key,
+    this.uncertain = false,
     required this.ratio,
     required this.leftLabel,
     required this.rightLabel,
@@ -178,7 +182,9 @@ class PanelPeakMeter extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final color =
-        ratio >= 0.9
+        uncertain
+            ? TvColors.muted
+            : ratio >= 0.9
             ? TvColors.bad
             : (ratio >= 0.7 ? TvColors.warn : TvColors.ok);
     return Column(
