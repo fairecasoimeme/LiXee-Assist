@@ -364,7 +364,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('Tes prises'), findsNothing);
+      expect(find.text('Vos prises'), findsNothing);
       expect(
         find.textContaining('86,00 kWh', findRichText: true),
         findsWidgets,
@@ -376,7 +376,7 @@ void main() {
         MaterialApp(home: PanelHistoryScreen(load: (_) async => null)),
       );
       await tester.pumpAndSettle();
-      expect(find.textContaining('mets-la à jour'), findsOneWidget);
+      expect(find.textContaining('mettez-la à jour'), findsOneWidget);
       await tester.pumpWidget(
         MaterialApp(
           home: PanelHistoryScreen(

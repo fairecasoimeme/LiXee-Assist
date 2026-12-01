@@ -81,7 +81,7 @@ class PanelSolarCard extends StatelessWidget {
               SizedBox(width: 10),
               Expanded(
                 child: Text(
-                  'Ton surplus solaire',
+                  'Votre surplus solaire',
                   style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
                 ),
               ),
@@ -113,7 +113,7 @@ class PanelSolarCard extends StatelessWidget {
           if (r.todayWh > 0)
             Text(
               "Aujourd'hui : ${tvNumber(r.todayWh / 1000, decimals: 1)} kWh "
-              'utilisés chez toi'
+              'utilisés chez vous'
               '${r.todayEur > 0 ? ', soit ${tvNumber(r.todayEur, decimals: 2)} € d’électricité non achetée' : ''}.',
               style: const TextStyle(fontSize: 13.5, color: TvColors.solar),
             ),

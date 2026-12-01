@@ -100,7 +100,7 @@ class _PanelHistoryScreenState extends State<PanelHistoryScreen> {
         _loading = false;
         _error =
             data == null
-                ? 'Ta box ne propose pas encore l\'historique : mets-la à jour.'
+                ? 'Votre box ne propose pas encore l\'historique : mettez-la à jour.'
                 : null;
       });
       if (data == null || data.isEmpty) return;
@@ -452,8 +452,8 @@ class _PanelHistoryScreenState extends State<PanelHistoryScreen> {
         const SizedBox(height: 8),
         Text(
           _period.span == HistorySpan.day
-              ? 'Touche une barre pour voir son détail.'
-              : 'Touche une barre pour voir son détail, et l\'ouvrir.',
+              ? 'Touchez une barre pour voir son détail.'
+              : 'Touchez une barre pour voir son détail, et l\'ouvrir.',
           style: const TextStyle(fontSize: 12, color: TvColors.muted),
         ),
       ],
@@ -547,7 +547,7 @@ class _PanelHistoryScreenState extends State<PanelHistoryScreen> {
     return [
       const SizedBox(height: 10),
       const Text(
-        'Tes prises',
+        'Vos prises',
         style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800),
       ),
       for (final (i, plug) in _plugs.indexed)

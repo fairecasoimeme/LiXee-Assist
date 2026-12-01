@@ -22,7 +22,7 @@ const _full = '''
   "cutRisk": {
     "level": "medium", "label": "À surveiller", "ratio": 0.74,
     "averaged": true, "phase": null,
-    "text": "Évite d'allumer un autre gros appareil en même temps."
+    "text": "Évitez d'allumer un autre gros appareil en même temps."
   },
   "baseLoad": {
     "w": 180, "hour": 3, "kwhYear": 1577, "eurYear": 290,
@@ -33,7 +33,7 @@ const _full = '''
     "kva": 9, "peakVA": 5200, "days": 63, "tight": false, "suggestedKva": 6,
     "days30Over80": 0, "basis": "total", "limitVA": 9000,
     "months": [["2026-10", 5200], ["2026-11", 6100]],
-    "text": "Ton plus fort appel est de 5.2 kVA."
+    "text": "Votre plus fort appel est de 5.2 kVA."
   },
   "month": {
     "soFar": 41.2, "projected": 63.5, "unit": "EUR", "days": 30,
@@ -44,7 +44,7 @@ const _full = '''
     { "code": "box.color_tomorrow", "level": "warning", "title": "Demain, jour rouge",
       "text": "Programme les machines ce soir.", "at": 1795258000 },
     { "code": "alert.yesterday_low", "level": "info",
-      "title": "Bravo : hier, 18 % de moins", "text": "Continue comme ça." }
+      "title": "Bravo : hier, 18 % de moins", "text": "Continuez comme ça." }
   ],
   "tariffs": {
     "current": "tempo", "days": 31, "offPeakShare": 0.41, "offPeakSource": "hours",
@@ -59,7 +59,7 @@ const _full = '''
       { "option": "tempo", "label": "Tempo", "kva": 9, "energy": 1015, "subscription": 237.34, "total": 1252.34 }
     ],
     "cheapest": "tempo",
-    "text": "Au tarif réglementé, ton option actuelle (Tempo) est la moins chère."
+    "text": "Au tarif réglementé, votre option actuelle (Tempo) est la moins chère."
   }
 }
 ''';
@@ -203,7 +203,7 @@ void main() {
   group('box v3.4', () {
     const risk =
         '"cutRisk":{"level":"high","label":"Élevé","ratio":0.95,'
-        '"averaged":false,"phase":2,"text":"Éteins un appareil."}';
+        '"averaged":false,"phase":2,"text":"Éteignez un appareil."}';
 
     test('le risque de coupure suit la météo, sans recalcul', () {
       final old = DateTime.now().subtract(const Duration(minutes: 9));

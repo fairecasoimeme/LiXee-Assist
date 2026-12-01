@@ -16,7 +16,7 @@ Widget _hint(bool remote) => Text(
   remote
       ? 'Flèches gauche et droite pour voir une autre heure, Retour pour '
           'fermer.'
-      : 'Touche une barre, ou glisse le doigt, pour voir une autre heure.',
+      : 'Touchez une barre, ou glissez le doigt, pour voir une autre heure.',
   style: const TextStyle(fontSize: 12, color: TvColors.muted),
 );
 
@@ -213,7 +213,7 @@ class _PanelChartDetailState extends State<PanelChartDetail> {
                 // Avec le bouton d'historique, il reste moins de place.
                 widget.device != null && widget.extras?.advice != null
                     ? 'Heure par heure'
-                    : 'Ta consommation, heure par heure',
+                    : 'Votre consommation, heure par heure',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(
@@ -324,21 +324,21 @@ class _HourDetail extends StatelessWidget {
         notes.add((
           Icons.trending_up,
           TvColors.warn,
-          '${change.round()} % de plus que ton heure moyenne '
+          '${change.round()} % de plus que votre heure moyenne '
               '(${_kwh(usual.round())}).',
         ));
       } else if (change <= -15) {
         notes.add((
           Icons.trending_down,
           TvColors.ok,
-          '${(-change).round()} % de moins que ton heure moyenne '
+          '${(-change).round()} % de moins que votre heure moyenne '
               '(${_kwh(usual.round())}).',
         ));
       } else {
         notes.add((
           Icons.trending_flat,
           TvColors.muted,
-          'Proche de ton heure moyenne (${_kwh(usual.round())}).',
+          'Proche de votre heure moyenne (${_kwh(usual.round())}).',
         ));
       }
     }
@@ -346,7 +346,7 @@ class _HourDetail extends StatelessWidget {
       notes.add((
         Icons.power_outlined,
         TvColors.focus,
-        'Ton heure la plus calme : c\'est ce que ta maison consomme même '
+        'Votre heure la plus calme : c\'est ce que votre maison consomme même '
             'quand rien ne semble allumé.',
       ));
     }
@@ -356,13 +356,13 @@ class _HourDetail extends StatelessWidget {
             ? (
               Icons.savings_outlined,
               TvColors.warn,
-              'Au-dessus de ton budget, qui permet ${_kwh(budget.round())} '
+              'Au-dessus de votre budget, qui permet ${_kwh(budget.round())} '
                   'par heure en moyenne.',
             )
             : (
               Icons.savings_outlined,
               TvColors.ok,
-              'Dans ton budget de ${_kwh(budget.round())} par heure.',
+              'Dans votre budget de ${_kwh(budget.round())} par heure.',
             ),
       );
     }
@@ -694,8 +694,8 @@ class _PanelUtilityDetailState extends State<PanelUtilityDetail> {
                         children: [
                           Text(
                             _gas
-                                ? 'Ton gaz, heure par heure'
-                                : 'Ton eau, heure par heure',
+                                ? 'Votre gaz, heure par heure'
+                                : 'Votre eau, heure par heure',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
@@ -811,20 +811,20 @@ class _PanelUtilityDetailState extends State<PanelUtilityDetail> {
             ? (
               Icons.trending_up,
               TvColors.warn,
-              '${change.round()} % de plus que ton heure moyenne '
+              '${change.round()} % de plus que votre heure moyenne '
                   '(${tile.amount(usual)}).',
             )
             : change <= -15
             ? (
               Icons.trending_down,
               TvColors.ok,
-              '${(-change).round()} % de moins que ton heure moyenne '
+              '${(-change).round()} % de moins que votre heure moyenne '
                   '(${tile.amount(usual)}).',
             )
             : (
               Icons.trending_flat,
               TvColors.muted,
-              'Proche de ton heure moyenne (${tile.amount(usual)}).',
+              'Proche de votre heure moyenne (${tile.amount(usual)}).',
             ),
       );
     }
@@ -918,7 +918,7 @@ class _PanelUtilityDetailState extends State<PanelUtilityDetail> {
                   const Expanded(
                     child: Text(
                       'L\'eau n\'a pas cessé de couler une seule heure. Si '
-                      'personne n\'en utilise la nuit, vérifie la chasse '
+                      'personne n\'en utilise la nuit, vérifiez la chasse '
                       'd\'eau et les robinets : une petite fuite coûte cher '
                       'sur l\'année.',
                       style: TextStyle(fontSize: 13.5, height: 1.3),

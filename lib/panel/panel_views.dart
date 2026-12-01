@@ -954,9 +954,9 @@ class PanelEcoWattCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final advice = switch (signals.eco) {
-      2 => 'Le réseau est tendu : décale les gros appareils si tu peux.',
+      2 => 'Le réseau est tendu : décalez les gros appareils si vous pouvez.',
       3 =>
-        'Le réseau est très tendu, des coupures sont possibles : réduis ta '
+        'Le réseau est très tendu, des coupures sont possibles : réduisez votre '
             'consommation au maximum.',
       _ => 'Pas de tension sur le réseau électrique.',
     };

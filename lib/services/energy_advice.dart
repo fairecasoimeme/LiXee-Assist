@@ -251,11 +251,11 @@ class CutRisk {
   String get advice =>
       boxAdvice ??
       switch (level) {
-    RiskLevel.low => 'Tu as de la marge avant que le disjoncteur saute.',
+    RiskLevel.low => 'Vous avez de la marge avant que le disjoncteur saute.',
     RiskLevel.medium =>
-      'Évite d\'allumer un autre gros appareil en même temps.',
+      'Évitez d\'allumer un autre gros appareil en même temps.',
     RiskLevel.high =>
-      'Éteins un appareil maintenant : le disjoncteur risque de sauter.',
+      'Éteignez un appareil maintenant : le disjoncteur risque de sauter.',
   };
 }
 
@@ -329,35 +329,35 @@ class EnergyAdvice {
       level = PriceLevel.peak;
       advice =
           tariff.isEjpPeak
-              ? "L'électricité est très chère aujourd'hui : réduis au maximum, "
+              ? "L'électricité est très chère aujourd'hui : réduisez au maximum, "
                   'surtout le chauffage et le four.'
               : "Jour rouge : l'électricité est très chère jusqu'à "
-                  '${next ?? '22 h'}. Évite le four, le sèche-linge et le '
+                  '${next ?? '22 h'}. Évitez le four, le sèche-linge et le '
                   'chauffage d\'appoint.';
     } else if (today == TempoColor.white && peakHours) {
       level = PriceLevel.expensive;
       advice =
-          "Jour blanc : l'électricité est plus chère. Décale ce qui peut "
+          "Jour blanc : l'électricité est plus chère. Décalez ce qui peut "
           'attendre les heures creuses, à partir de ${next ?? '22 h'}.';
     } else if (tariff.isBase) {
       level = PriceLevel.flat;
       advice =
           'Le prix est le même à toute heure : ce qui compte, c\'est ce que '
-          'tu consommes au total.';
+          'vous consommez au total.';
     } else if (peakHours) {
       level = PriceLevel.normal;
       advice =
-          'Si tu peux, garde les gros appareils (lave-linge, lave-vaisselle, '
+          'Si vous pouvez, gardez les gros appareils (lave-linge, lave-vaisselle, '
           'sèche-linge) pour les heures creuses${next == null ? '' : ', dès $next'}.';
     } else if (today == TempoColor.red) {
       level = PriceLevel.cheap;
       advice =
-          'Jour rouge, mais heures creuses : profites-en pour ce qui ne peut '
+          'Jour rouge, mais heures creuses : profitez-en pour ce qui ne peut '
           'pas attendre, car dès 6 h le prix grimpe fortement.';
     } else {
       level = PriceLevel.cheap;
       advice =
-          "C'est le bon moment : lance la machine, le lave-vaisselle ou la "
+          "C'est le bon moment : lancez la machine, le lave-vaisselle ou la "
           'recharge de la voiture.';
     }
 
@@ -366,7 +366,7 @@ class EnergyAdvice {
     if (injecting && level != PriceLevel.peak) {
       level = PriceLevel.surplus;
       advice =
-          'Tes panneaux produisent plus que tu ne consommes : c\'est le '
+          'Vos panneaux produisent plus que vous ne consommez : c\'est le '
           'moment de lancer un appareil.';
     }
 
@@ -667,7 +667,7 @@ class EnergyAdvice {
       return EnergyAlert(
         AdviceLevel.warning,
         'Hier, +${change.round()} % par rapport à d\'habitude',
-        'Un appareil inhabituel, du chauffage en plus ? Regarde le graphe '
+        'Un appareil inhabituel, du chauffage en plus ? Regardez le graphe '
             'heure par heure pour trouver le moment.',
       );
     }
@@ -675,7 +675,7 @@ class EnergyAdvice {
       return EnergyAlert(
         AdviceLevel.info,
         'Bravo : hier, ${(-change).round()} % de moins que d\'habitude',
-        'Continue comme ça : chaque jour comme celui-là allège la facture.',
+        'Continuez comme ça : chaque jour comme celui-là allège la facture.',
       );
     }
     return null;
@@ -720,8 +720,8 @@ class EnergyAdvice {
       alerts.add(
         EnergyAlert(
           AdviceLevel.danger,
-          'Tu approches de ta puissance maximale',
-          'Le disjoncteur risque de sauter : éteins un gros appareil (four, '
+          'Vous approchez de votre puissance maximale',
+          'Le disjoncteur risque de sauter : éteignez un gros appareil (four, '
               'radiateur, plaque) avant d\'en allumer un autre.',
         ),
       );
@@ -740,7 +740,7 @@ class EnergyAdvice {
             AdviceLevel.danger,
             "Fuite d'eau possible",
             'Cette nuit, entre minuit et 5 h, ${night.round()} litres ont coulé '
-                'alors que personne ne devrait en utiliser. Vérifie les '
+                'alors que personne ne devrait en utiliser. Vérifiez les '
                 'robinets, la chasse d\'eau et le chauffe-eau.',
           ),
         );
@@ -753,7 +753,7 @@ class EnergyAdvice {
             AdviceLevel.danger,
             "Fuite d'eau possible",
             "L'eau coule sans s'arrêter depuis $hours heures, même la nuit. "
-                'Vérifie les robinets, la chasse d\'eau et le chauffe-eau.',
+                'Vérifiez les robinets, la chasse d\'eau et le chauffe-eau.',
           ),
         );
       }
@@ -765,7 +765,7 @@ class EnergyAdvice {
           const EnergyAlert(
             AdviceLevel.warning,
             'Demain, jour rouge',
-            "L'électricité sera très chère de 6 h à 22 h. Ce soir, programme "
+            "L'électricité sera très chère de 6 h à 22 h. Ce soir, programmez "
                 'le chauffe-eau et les machines en heures creuses.',
           ),
         );
@@ -774,7 +774,7 @@ class EnergyAdvice {
           const EnergyAlert(
             AdviceLevel.info,
             'Demain, jour blanc',
-            "L'électricité sera un peu plus chère de 6 h à 22 h : garde les "
+            "L'électricité sera un peu plus chère de 6 h à 22 h : gardez les "
                 'machines pour les heures creuses.',
           ),
         );

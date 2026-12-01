@@ -26,7 +26,7 @@ EnergyExtras _threePhase({
     '"tight":true,"suggestedKva":null,"phasePeakVA":7600,"phaseLimitVA":6000,'
     '"days30Over80":2,"basis":"phase","limitVA":6000,"months":[],'
     '"phases":$phases,'
-    '"text":"Ton abonnement de 18 kVA est juste."}}',
+    '"text":"Votre abonnement de 18 kVA est juste."}}',
   ),
 );
 
@@ -76,11 +76,11 @@ Future<void> _pumpMonth(
 void main() {
   testWidgets('budget : tenu, bientôt dépassé, déjà dépassé', (tester) async {
     await _pumpMonth(tester, const MonthOutlook(90, 180, euros: true));
-    expect(find.textContaining('tu tiens ton budget'), findsOneWidget);
+    expect(find.textContaining('vous tenez votre budget'), findsOneWidget);
 
     await _pumpMonth(tester, const MonthOutlook(150, 256, euros: true));
     expect(
-      find.textContaining('tu dépasseras ton budget de 56,00 €'),
+      find.textContaining('vous dépasserez votre budget de 56,00 €'),
       findsOneWidget,
     );
 
@@ -95,7 +95,7 @@ void main() {
     const first = MonthOutlook(2.19, 27.22, euros: true);
     await _pumpMonth(tester, first, tooEarly: true);
     expect(find.text('Trop tôt pour prévoir le mois'), findsOneWidget);
-    expect(find.textContaining('tu tiens ton budget'), findsNothing);
+    expect(find.textContaining('vous tenez votre budget'), findsNothing);
 
     await _pumpMonth(tester, first, tooEarly: true, budget: 0);
     expect(find.text('Trop tôt pour prévoir le mois'), findsOneWidget);
@@ -144,7 +144,7 @@ void main() {
     expect(find.text('Phase 2 : 3,1 kVA · le 20/11/2026'), findsOneWidget);
     expect(find.text('Phase 3 : 4,5 kVA · janv. 26'), findsOneWidget);
     expect(find.text('max 6 kVA'), findsNWidgets(3));
-    expect(find.textContaining('Ta phase la plus chargée'), findsNothing);
+    expect(find.textContaining('Votre phase la plus chargée'), findsNothing);
     expect(find.textContaining('surestimé'), findsNothing);
     expect(tester.takeException(), isNull);
   });
@@ -182,7 +182,7 @@ void main() {
         BoxAdvice.parse(
           '{"at":1,"alerts":[],"subscription":{"kva":9,"days":20,"tight":false,'
           '"suggestedKva":null,"basis":"total","limitVA":9000,"cutVA":11700,'
-          '"text":"Ton abonnement est bien taillé.",$fields}}',
+          '"text":"Votre abonnement est bien taillé.",$fields}}',
         ),
       );
 
@@ -194,7 +194,7 @@ void main() {
         '"months":[["2026-10",8000],["2026-11",8400]]',
       ),
     );
-    expect(find.text('Ton pic : 8,4 kVA'), findsOneWidget);
+    expect(find.text('Votre pic : 8,4 kVA'), findsOneWidget);
     expect(find.text('max 9, coupure 11,7 kVA'), findsOneWidget);
     expect(find.textContaining('Pic instantané : 14,2 kVA'), findsOneWidget);
     final meter = tester.widget<PanelPeakMeter>(find.byType(PanelPeakMeter));
@@ -222,14 +222,14 @@ void main() {
         .singleWhere((b) => b.lineLabel == 'Abonnement');
     expect(bars.greyed, {0, 1});
     expect(find.textContaining('il surestime'), findsOneWidget);
-    expect(find.text('Ton pic : 8,4 kVA'), findsOneWidget);
+    expect(find.text('Votre pic : 8,4 kVA'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
   testWidgets('juste après la mise à jour, aucun pic inventé', (tester) async {
     await _pump(tester, linky('"peakVA":0,"months":[]'));
     expect(find.byType(PanelPeakMeter), findsNothing);
-    expect(find.text('Ton abonnement est bien taillé.'), findsOneWidget);
+    expect(find.text('Votre abonnement est bien taillé.'), findsOneWidget);
   });
 
   testWidgets('triphasé : un bilan d\'avant le filtre n\'est pas repris', (
@@ -246,7 +246,7 @@ void main() {
       ),
     );
     expect(find.textContaining('7,6'), findsNothing);
-    expect(find.text('Ta phase la plus chargée : 5,1 kVA'), findsOneWidget);
+    expect(find.text('Votre phase la plus chargée : 5,1 kVA'), findsOneWidget);
     expect(find.text('max 6, coupure 7,8 kVA par phase'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
@@ -276,7 +276,7 @@ void main() {
       findsOneWidget,
     );
     expect(
-      find.textContaining('énergie seule de ton option : 110 €'),
+      find.textContaining('énergie seule de votre option : 110 €'),
       findsOneWidget,
     );
     expect(
@@ -290,7 +290,7 @@ void main() {
     tester,
   ) async {
     await _pump(tester, _threePhase());
-    expect(find.text('Ta phase la plus chargée : 7,6 kVA'), findsOneWidget);
+    expect(find.text('Votre phase la plus chargée : 7,6 kVA'), findsOneWidget);
     expect(find.textContaining('Phase 1'), findsNothing);
   });
 }
