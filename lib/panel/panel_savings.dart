@@ -54,12 +54,17 @@ class PanelMonthCard extends StatelessWidget {
   /// version complète.
   final List<DailySample> days;
 
+  /// Les premières 24 heures du mois : rien n'est extrapolé d'une journée
+  /// incomplète, la projection ne veut encore rien dire.
+  final bool tooEarly;
+
   const PanelMonthCard({
     super.key,
     required this.month,
     this.budget = 0,
     this.compact = false,
     this.days = const [],
+    this.tooEarly = false,
   });
 
   /// La carte, ou `null` si l'historique ne couvre pas encore le mois.
@@ -81,6 +86,7 @@ class PanelMonthCard extends StatelessWidget {
       month: month,
       budget: month.euros && budget != null ? budget : 0,
       compact: compact,
+      tooEarly: now.day == 1,
       days: [
         if (withDays && fromBox)
           for (final (i, value) in month.daily.indexed)
@@ -134,11 +140,15 @@ class PanelMonthCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final goal = budget;
+    // Un budget déjà dépassé, lui, se sait dès le premier jour.
+    final early = tooEarly && !(goal > 0 && month.soFar > goal);
     final over = goal > 0 && month.projected > goal;
     final color =
-        goal == 0 ? TvColors.focus : (over ? TvColors.warn : TvColors.ok);
+        goal == 0 || early ? TvColors.focus : (over ? TvColors.warn : TvColors.ok);
     final String note;
-    if (goal == 0) {
+    if (early) {
+      note = 'Trop tôt pour prévoir le mois';
+    } else if (goal == 0) {
       note =
           compact
               ? 'Prévu ≈ ${_amount(month.projected)}'
@@ -203,7 +213,7 @@ class PanelMonthCard extends StatelessWidget {
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
               fontSize: 13,
-              color: goal == 0 ? TvColors.muted : color,
+              color: goal == 0 || early ? TvColors.muted : color,
             ),
           ),
           if (!compact && days.length >= 2) ..._days(),

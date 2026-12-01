@@ -60,12 +60,18 @@ Future<void> _pump(
   await tester.pumpAndSettle();
 }
 
-Future<void> _pumpMonth(WidgetTester tester, MonthOutlook month) =>
-    tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(body: PanelMonthCard(month: month, budget: 200)),
-      ),
-    );
+Future<void> _pumpMonth(
+  WidgetTester tester,
+  MonthOutlook month, {
+  bool tooEarly = false,
+  int budget = 200,
+}) => tester.pumpWidget(
+  MaterialApp(
+    home: Scaffold(
+      body: PanelMonthCard(month: month, budget: budget, tooEarly: tooEarly),
+    ),
+  ),
+);
 
 void main() {
   testWidgets('budget : tenu, bientôt dépassé, déjà dépassé', (tester) async {
@@ -83,6 +89,21 @@ void main() {
       find.text('Budget dépassé de 53,00 € · ≈ 256 € prévus'),
       findsOneWidget,
     );
+  });
+
+  testWidgets('le premier jour du mois, aucune prévision', (tester) async {
+    const first = MonthOutlook(2.19, 27.22, euros: true);
+    await _pumpMonth(tester, first, tooEarly: true);
+    expect(find.text('Trop tôt pour prévoir le mois'), findsOneWidget);
+    expect(find.textContaining('tu tiens ton budget'), findsNothing);
+
+    await _pumpMonth(tester, first, tooEarly: true, budget: 0);
+    expect(find.text('Trop tôt pour prévoir le mois'), findsOneWidget);
+    expect(find.textContaining('À ce rythme'), findsNothing);
+
+    // Un budget déjà dépassé se dit quand même.
+    await _pumpMonth(tester, first, tooEarly: true, budget: 2);
+    expect(find.textContaining('Budget dépassé'), findsOneWidget);
   });
 
   testWidgets('couleurs Tempo inconnues : rien n\'est dit des jours rouges', (
