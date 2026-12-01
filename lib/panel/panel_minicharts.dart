@@ -22,6 +22,9 @@ class PanelMiniBars extends StatelessWidget {
   /// D'autres lignes de repère, quand une ne suffit pas.
   final List<(double, String, Color)> marks;
 
+  /// Barres incertaines, en gris.
+  final Set<int> greyed;
+
   /// Libellés sous l'axe, répartis de gauche à droite.
   final List<String> labels;
   final double height;
@@ -36,6 +39,7 @@ class PanelMiniBars extends StatelessWidget {
     this.lineLabel,
     this.lineColor = TvColors.warn,
     this.marks = const [],
+    this.greyed = const {},
     this.labels = const [],
     this.height = 64,
   });
@@ -58,6 +62,7 @@ class PanelMiniBars extends StatelessWidget {
                   (mark, lineLabel ?? '', lineColor),
                 ...marks,
               ],
+              greyed,
             ),
           ),
         ),
@@ -85,6 +90,7 @@ class _MiniBarsPainter extends CustomPainter {
   final int? highlight;
   final Color highlightColor;
   final List<(double, String, Color)> marks;
+  final Set<int> greyed;
 
   _MiniBarsPainter(
     this.values,
@@ -92,6 +98,7 @@ class _MiniBarsPainter extends CustomPainter {
     this.highlight,
     this.highlightColor,
     this.marks,
+    this.greyed,
   );
 
   @override
@@ -121,7 +128,9 @@ class _MiniBarsPainter extends CustomPainter {
         ),
         Paint()
           ..color =
-              chosen
+              greyed.contains(i)
+                  ? TvColors.muted.withValues(alpha: 0.45)
+                  : chosen
                   ? highlightColor
                   : color.withValues(alpha: highlight == null ? 0.75 : 0.45),
       );
@@ -164,7 +173,8 @@ class _MiniBarsPainter extends CustomPainter {
   bool shouldRepaint(_MiniBarsPainter old) =>
       old.values != values ||
       old.highlight != highlight ||
-      !listEquals(old.marks, marks);
+      !listEquals(old.marks, marks) ||
+      !setEquals(old.greyed, greyed);
 }
 
 /// Une jauge horizontale : où se situe une puissance par rapport au

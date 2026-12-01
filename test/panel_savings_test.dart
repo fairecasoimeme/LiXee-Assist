@@ -207,6 +207,25 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('transition : les mois de l\'ancien calcul sont en gris', (
+    tester,
+  ) async {
+    await _pump(
+      tester,
+      linky(
+        '"peakVA":8400,"oldPeakVA":12639,"pending":true,'
+        '"months":[["2026-10",12639,1],["2026-11",11933,1],["2026-12",8400]]',
+      ),
+    );
+    final bars = tester
+        .widgetList<PanelMiniBars>(find.byType(PanelMiniBars))
+        .singleWhere((b) => b.lineLabel == 'Abonnement');
+    expect(bars.greyed, {0, 1});
+    expect(find.textContaining('il surestime'), findsOneWidget);
+    expect(find.text('Ton pic : 8,4 kVA'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('juste après la mise à jour, aucun pic inventé', (tester) async {
     await _pump(tester, linky('"peakVA":0,"months":[]'));
     expect(find.byType(PanelPeakMeter), findsNothing);

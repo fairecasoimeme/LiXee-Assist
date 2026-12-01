@@ -275,6 +275,13 @@ class PowerSummary {
   /// plusieurs minutes : 1,3 fois l'abonnement.
   final int? cutVA;
 
+  /// Transition vers le filtre du Linky : jours déjà jugés ainsi, fréquences
+  /// anciens jours compris, et plus fort appel des mois restés à l'ancien
+  /// calcul, surestimé. Ils ne servent qu'à être prudent.
+  final int? judgedDays;
+  final Map<int, PeakRate> ratesAll;
+  final int? oldPeakVA;
+
   /// Le pire de chaque phase, en triphasé.
   final List<PhasePeak> phasePeaks;
 
@@ -282,6 +289,9 @@ class PowerSummary {
     this.phasePeaks = const [],
     this.linky = false,
     this.cutVA,
+    this.judgedDays,
+    this.ratesAll = const {},
+    this.oldPeakVA,
     required this.subscribedVA,
     this.worstVa1m,
     this.worstVa10m,
@@ -306,6 +316,10 @@ class PowerSummary {
     if (worstPhaseVa1m != null) 'phaseVa1m': worstPhaseVa1m,
     if (linky) 'linky': true,
     if (cutVA != null) 'cutVA': cutVA,
+    if (judgedDays != null) 'judgedDays': judgedDays,
+    if (ratesAll.isNotEmpty)
+      'ratesAll': {for (final e in ratesAll.entries) '${e.key}': e.value.name},
+    if (oldPeakVA != null) 'oldPeakVA': oldPeakVA,
     if (phasePeaks.isNotEmpty)
       'phasePeaks': [
         for (final p in phasePeaks)
@@ -328,6 +342,9 @@ class PowerSummary {
     worstPhaseVa1m: json['phaseVa1m'] as int?,
     linky: json['linky'] == true,
     cutVA: json['cutVA'] as int?,
+    judgedDays: json['judgedDays'] as int?,
+    ratesAll: _rates(json['ratesAll']),
+    oldPeakVA: json['oldPeakVA'] as int?,
     phasePeaks: [
       for (final p in (json['phasePeaks'] as List? ?? const []))
         if (p is Map)
@@ -345,6 +362,21 @@ class PowerSummary {
           band: PeakRate.values.asNameMap()['$value'] ?? PeakRate.unknown,
     },
   );
+
+  static Map<int, PeakRate> _rates(Object? raw) => {
+    for (final MapEntry(:key, :value) in (raw is Map ? raw : const {}).entries)
+      if (int.tryParse('$key') case final band?)
+        band:
+            PeakRate.values.asNameMap()[value is Map
+                ? '${value['rate']}'
+                : '$value'] ??
+            PeakRate.unknown,
+  };
+
+  /// Le plus grand nombre de jours observés d'une table de fréquences.
+  static int _observed(Object? raw) => (raw is Map ? raw : const {}).values
+      .map((v) => v is Map ? _int(v['observedDays']) ?? 0 : 0)
+      .fold(0, (a, b) => b > a ? b : a);
 
   static PowerSummary? parse(String body) {
     final Object? decoded;
@@ -429,13 +461,37 @@ class PowerSummary {
       }
     }
 
+    // Les mois sans valeur au sens du Linky gardent leur moyenne sur une
+    // minute, par phase en triphasé.
+    int? oldPeak;
+    if (linky) {
+      final tri = root['triphase'] == true;
+      for (final m in (root['months'] as List? ?? const [])) {
+        if (m is! Map) continue;
+        final rows =
+            tri && m['phases'] is List
+                ? (m['phases'] as List).whereType<Map>()
+                : [m];
+        for (final row in rows) {
+          if (row['vaLinky'] != null) continue;
+          final v = _int(row['va1m']) ?? 0;
+          if (v > (oldPeak ?? 0)) oldPeak = v;
+        }
+      }
+    }
+    final all = linky ? root['frequencyAll'] : null;
+    final allDays = _observed(all);
+
     return PowerSummary(
       subscribedVA: subscribed,
+      judgedDays: linky ? observed : null,
+      ratesAll: _rates(all),
+      oldPeakVA: oldPeak,
       linky: linky,
       cutVA: _int(root['cutVA']),
       worstVa1m: worst(judged),
       worstVa10m: worst('va10m'),
-      observedDays: observed,
+      observedDays: allDays > observed ? allDays : observed,
       rates: rates,
       days30Over80: days30Over80,
       threePhase: root['triphase'] == true,

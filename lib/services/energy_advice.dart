@@ -157,6 +157,13 @@ class SubscriptionCheck {
   /// Le pic instantané, pour information : le Linky ne coupe pas dessus.
   final int? instantVA;
 
+  /// Plus fort appel des mois restés à l'ancien calcul, surestimé.
+  final int? oldPeakVA;
+
+  /// Trop peu de jours au nouveau calcul pour juger, alors que l'ancien
+  /// frôlait souvent le maximum : ni verdict, ni conseil.
+  final bool pending;
+
   /// Le compteur publie-t-il son pic du jour ? Sinon, le pic n'est vu que
   /// lors des relevés du kiosque et peut être sous-estimé : aucun palier
   /// plus bas n'est alors conseillé, un disjoncteur qui saute coûtant
@@ -174,7 +181,8 @@ class SubscriptionCheck {
   /// Calculé par la box : la limite à laquelle comparer le plus fort appel
   /// de chaque mois connu, et sa phrase.
   final int? limitVA;
-  final List<({String month, int va})> months;
+  /// [old] : mois resté à l'ancien calcul, surestimé (transition de la v3.4).
+  final List<({String month, int va, bool old})> months;
   final String? text;
 
   const SubscriptionCheck({
@@ -194,6 +202,8 @@ class SubscriptionCheck {
     this.phasePeaks = const [],
     this.cutVA,
     this.instantVA,
+    this.oldPeakVA,
+    this.pending = false,
   });
 
   /// Jours d'observation avant de conseiller quoi que ce soit.
@@ -545,17 +555,29 @@ class EnergyAdvice {
     // tiers de l'abonnement : son pic, ramené aux trois phases, dit quel
     // abonnement la porterait.
     final phasePeak = summary.threePhase ? summary.worstPhaseVa1m : null;
-    final sizing = phasePeak != null ? phasePeak * 3 : peak;
+    // Par prudence, une baisse se dimensionne aussi sur les anciens mois.
+    final old = summary.oldPeakVA ?? 0;
+    final judged = phasePeak ?? peak;
+    final sure = judged > 0 && old > judged ? old : judged;
+    final sizing = phasePeak != null ? sure * 3 : sure;
     bool often(int band, Set<PeakRate> rates) =>
         rates.contains(summary.rates[band]);
     final frequent = tightOften(summary);
+    const weekly = {PeakRate.daily, PeakRate.weekly};
+    final pending =
+        summary.linky &&
+        (summary.judgedDays ?? 0) < 7 &&
+        weekly.contains(summary.ratesAll[90]);
     final tight =
-        frequent ||
-        often(100, {PeakRate.daily, PeakRate.weekly, PeakRate.monthly});
+        !pending &&
+        (frequent ||
+            often(100, {PeakRate.daily, PeakRate.weekly, PeakRate.monthly}));
     int? suggested;
     final rarelyHigh =
-        !often(80, {PeakRate.daily, PeakRate.weekly, PeakRate.monthly});
+        !often(80, {PeakRate.daily, PeakRate.weekly, PeakRate.monthly}) &&
+        !weekly.contains(summary.ratesAll[90]);
     if (!tight &&
+        !pending &&
         rarelyHigh &&
         sizing > 0 &&
         summary.observedDays >= SubscriptionCheck.minDays) {
@@ -574,6 +596,8 @@ class EnergyAdvice {
       tightOften: frequent,
       phasePeaks: summary.phasePeaks,
       cutVA: summary.linky ? summary.cutVA : null,
+      oldPeakVA: summary.oldPeakVA,
+      pending: pending,
       phasePeakVA: phasePeak,
       phaseLimitVA: phasePeak == null ? null : summary.phaseLimitVA,
       days30Over80: summary.days30Over80,

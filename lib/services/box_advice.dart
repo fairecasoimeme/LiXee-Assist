@@ -222,6 +222,8 @@ class BoxAdvice {
       tight: s['tight'] == true,
       cutVA: _int(s['cutVA']),
       instantVA: _int(s['instantVA']),
+      oldPeakVA: _int(s['oldPeakVA']),
+      pending: s['pending'] == true,
       tightOften: s['tightOften'] is bool ? s['tightOften'] as bool : null,
       phasePeaks: [
         for (final p in s['phases'] is List ? s['phases'] as List : [])
@@ -245,7 +247,7 @@ class BoxAdvice {
         for (final m in s['months'] is List ? s['months'] as List : [])
           if (m is List && m.length >= 2)
             if ((_text(m[0]), _int(m[1])) case (final month?, final va?))
-              (month: month, va: va),
+              (month: month, va: va, old: m.length > 2 && m[2] == 1),
       ],
       text: _text(s['text']),
     );

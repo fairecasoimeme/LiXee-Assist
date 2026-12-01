@@ -556,6 +556,10 @@ class PanelSavingsView extends StatelessWidget {
               lineLabel: cutVA == null ? 'Ton abonnement' : 'Abonnement',
               lineColor: cutVA == null ? TvColors.bad : TvColors.warn,
               height: cutVA == null ? 64 : 112,
+              greyed: {
+                for (final (i, m) in months.indexed)
+                  if (m.old) i,
+              },
               marks: [
                 if (cutRatio != null) ...[
                   (check.limitVA! * 0.8, '80 %', TvColors.muted),
@@ -596,7 +600,12 @@ class PanelSavingsView extends StatelessWidget {
     final measuredPeak = unsure ? '$peak, peut-être surestimé' : peak;
     String text;
     final Color color;
-    if (check.tight) {
+    if (check.pending) {
+      color = TvColors.focus;
+      text =
+          'Ta box mesure maintenant tes appels comme le Linky : encore quelques '
+          'jours avant de juger ton abonnement.';
+    } else if (check.tight) {
       color = TvColors.warn;
       text =
           'Ton abonnement est juste : ta consommation '
@@ -652,6 +661,11 @@ class PanelSavingsView extends StatelessWidget {
             ),
             const SizedBox(height: 4),
             monthly,
+            if (months.any((m) => m.old))
+              Text(
+                'En gris, l\'ancien calcul de ta box : il surestime.',
+                style: const TextStyle(fontSize: 12, color: TvColors.muted),
+              ),
           ],
           if (daily != null) ...[
             const SizedBox(height: 10),

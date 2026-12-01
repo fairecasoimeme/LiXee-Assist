@@ -220,6 +220,44 @@ void main() {
         expect(back.cutVA, 11700);
       });
 
+      test('transition : les anciens jours rendent prudent, sans juger', () {
+        PowerSummary at(int days, String all) =>
+            PowerSummary.parse(
+              body.replaceFirst(
+                '"frequency":{"90":{"observedDays":12,"rate":"rare"}}',
+                '"frequency":{"80":{"observedDays":$days,"rate":"never"}},'
+                    '"frequencyAll":{"90":{"observedDays":49,"rate":"$all"}}',
+              ),
+            )!;
+        SubscriptionCheck check(PowerSummary p) =>
+            EnergyAdvice.subscription(
+              LinkySnapshot(
+                deviceName: 'x',
+                timestamp: DateTime.now(),
+                source: LinkySource.local,
+              ),
+              const {},
+              summary: p,
+            )!;
+        final early = at(3, 'weekly');
+        expect(early.judgedDays, 3);
+        expect(early.observedDays, 49);
+        // Le mois sans valeur au sens du Linky.
+        expect(early.oldPeakVA, 12639);
+        expect(check(early).pending, isTrue);
+        expect(check(early).tight, isFalse);
+        expect(check(early).suggestedKVA, isNull);
+        // Assez de jours : jugé, sans baisse à cause des anciens mois.
+        final later = check(at(20, 'rare'));
+        expect(later.pending, isFalse);
+        expect(later.tight, isFalse);
+        expect(later.suggestedKVA, isNull);
+        final back = PowerSummary.fromJson(early.toJson());
+        expect(back.judgedDays, 3);
+        expect(back.ratesAll[90], PeakRate.weekly);
+        expect(back.oldPeakVA, 12639);
+      });
+
       test('sans valeur encore, le pic est inconnu', () {
         final p =
             PowerSummary.parse(

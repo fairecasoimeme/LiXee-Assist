@@ -107,7 +107,7 @@ void main() {
       expect(s.tight, isFalse);
       expect(s.measured, isTrue);
       expect(s.limitVA, 9000);
-      expect(s.months.last, (month: '2026-11', va: 6100));
+      expect(s.months.last, (month: '2026-11', va: 6100, old: false));
 
       expect(a.month!.soFar, 41.2);
       expect(a.month!.projected, 63.5);
