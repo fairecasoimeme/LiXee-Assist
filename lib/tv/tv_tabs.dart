@@ -12,9 +12,11 @@ import '../services/box_client.dart';
 import '../panel/panel_chart_detail.dart';
 import '../panel/panel_views.dart'
     show PanelAlertCard, PanelRiskBar, PanelWeatherBanner;
+import '../services/device_cards.dart';
 import '../services/device_control_service.dart';
 import '../services/energy_advice.dart';
 import '../services/energy_detail_service.dart';
+import '../services/energy_history_api.dart';
 import '../services/thermostat_service.dart';
 import '../services/widget_data_service.dart';
 import 'tv_data.dart';
@@ -573,7 +575,11 @@ class TvHourlyChart extends StatelessWidget {
   /// comprises.
   final int hourMarks;
 
+  /// Températures à tracer par-dessus, par heure de la journée.
+  final List<HourlyTemperature> temperatures;
+
   const TvHourlyChart({
+    this.temperatures = const [],
     super.key,
     required this.samples,
     this.contract,
@@ -611,6 +617,7 @@ class TvHourlyChart extends StatelessWidget {
                   budgetWh,
                   legendSize,
                   selected,
+                  temperatures,
                 ),
               );
               final select = onSelect;
@@ -653,6 +660,17 @@ class TvHourlyChart extends StatelessWidget {
             ],
           ),
         ),
+        // Les sondes, avec leur dernière valeur.
+        if (temperatures.isNotEmpty) ...[
+          const SizedBox(height: 4),
+          TvTemperatureLegend(
+            size: legendSize - 1,
+            entries: [
+              for (final t in temperatures)
+                (t.name, t.byHour[samples.last.hour]),
+            ],
+          ),
+        ],
         // Une seule série n'a rien à distinguer : la légende ne dirait que
         // ce que le total dit déjà.
         if (series.length > 1) ...[
@@ -691,12 +709,58 @@ class TvHourlyChart extends StatelessWidget {
   }
 }
 
+/// La légende des courbes de température : un trait de couleur, le nom de
+/// la sonde, et sa valeur si elle est donnée.
+class TvTemperatureLegend extends StatelessWidget {
+  final List<(String, double?)> entries;
+  final double size;
+
+  const TvTemperatureLegend({super.key, required this.entries, this.size = 12});
+
+  @override
+  Widget build(BuildContext context) => Wrap(
+    spacing: size,
+    runSpacing: 2,
+    children: [
+      for (final (i, (name, degrees)) in entries.indexed)
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: size,
+              height: 3,
+              decoration: BoxDecoration(
+                color: tvTemperatureColor(i),
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+            SizedBox(width: size * 0.4),
+            Flexible(
+              child: Text(
+                degrees == null
+                    ? name
+                    : '$name ${tvNumber(degrees, decimals: 1)}°',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: size, color: TvColors.muted),
+              ),
+            ),
+          ],
+        ),
+    ],
+  );
+}
+
+/// La couleur de la courbe d'une sonde de température.
+Color tvTemperatureColor(int index) => _BarsPainter.temperatureColor(index);
+
 class _BarsPainter extends CustomPainter {
   final List<HourlySample> samples;
   final List<TvEnergySeries> series;
   final double? budgetWh;
   final double textSize;
   final int? selected;
+  final List<HourlyTemperature> temperatures;
 
   _BarsPainter(
     this.samples,
@@ -704,7 +768,59 @@ class _BarsPainter extends CustomPainter {
     this.budgetWh,
     this.textSize, [
     this.selected,
+    this.temperatures = const [],
   ]);
+
+  /// Une couleur par sonde, qui ne se confond avec aucun tarif.
+  static Color temperatureColor(int index) =>
+      const [
+        Color(0xFFFFD166),
+        Color(0xFFFF8FA3),
+        Color(0xFFC3A6FF),
+        Color(0xFF8CE3E0),
+      ][index % 4];
+
+  /// Les courbes de température, à leur propre échelle sur la hauteur.
+  void _paintTemperatures(Canvas canvas, Size plot, double slot) {
+    final all = [for (final t in temperatures) ...t.byHour.values];
+    if (all.isEmpty) return;
+    final low = all.reduce(math.min);
+    final span = math.max(4.0, all.reduce(math.max) - low);
+    double y(double t) =>
+        plot.height * 0.92 - (t - low) / span * plot.height * 0.84;
+    for (final (k, series) in temperatures.indexed) {
+      final path = Path();
+      var drawing = false;
+      for (final (i, s) in samples.indexed) {
+        final t = series.byHour[s.hour];
+        if (t == null) {
+          drawing = false;
+          continue;
+        }
+        final at = Offset((i + 0.5) * slot, y(t));
+        drawing ? path.lineTo(at.dx, at.dy) : path.moveTo(at.dx, at.dy);
+        drawing = true;
+      }
+      canvas.drawPath(
+        path,
+        Paint()
+          ..color = temperatureColor(k)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2,
+      );
+      if (selected case final chosen?) {
+        final t = series.byHour[samples[chosen].hour];
+        if (t != null) {
+          canvas.drawCircle(
+            Offset((chosen + 0.5) * slot, y(t)),
+            4,
+            Paint()..color = temperatureColor(k),
+          );
+        }
+      }
+    }
+  }
+
 
   /// Largeur réservée aux graduations, à gauche des barres.
   static double gutter(double textSize) => textSize * 3.4;
@@ -850,6 +966,7 @@ class _BarsPainter extends CustomPainter {
         );
       }
     }
+    _paintTemperatures(canvas, plot, slot);
 
     canvas.restore();
 
@@ -1271,6 +1388,7 @@ String tvReadingLabel(String name) => switch (name) {
 /// Valeur mise en forme, avec « ouvert » et « fermé » aux deux bouts d'un
 /// volet, à un point près : les modules s'arrêtent souvent à 99 ou 1 %.
 String tvReadingValue(DeviceReading r) {
+  if (r.text case final text?) return text;
   final v = r.value;
   if (v == null) return '—';
   final text = v == v.roundToDouble() ? tvNumber(v) : tvNumber(v, decimals: 1);
@@ -1285,8 +1403,26 @@ String tvReadingValue(DeviceReading r) {
 
 /// Lectures qui valent la peine d'être montrées : une valeur, et pas un
 /// réglage du module (« Window covering type », « Config status »).
-List<DeviceReading> tvShownReadings(DeviceSnapshot d) =>
-    d.readings.where((r) => r.value != null).toList();
+List<DeviceReading> tvShownReadings(DeviceSnapshot d) {
+  final shown = d.readings.where((r) => r.value != null).toList();
+  if (!d.ip) return shown;
+  // Un appareil IP donne d'abord son état en mots (« En charge », « En
+  // ligne ») : c'est ce qu'on vient y lire.
+  final state = shown.indexWhere(
+    (r) => DeviceCard.namedValues(r.name).isNotEmpty,
+  );
+  return state <= 0
+      ? shown
+      : [shown[state], ...shown.take(state), ...shown.skip(state + 1)];
+}
+
+/// Nom d'une lecture, en clair.
+String tvReadingName(DeviceReading r) => r.label ?? tvReadingLabel(r.name);
+
+/// Se comprend sans son nom : une température, ou un état en mots.
+bool tvSpeaksForItself(DeviceReading r) =>
+    tvSelfExplanatory.contains(r.name) ||
+    (r.text != null && r.unit == null && !const {'Oui', 'Non'}.contains(r.text));
 
 /// Grandeurs qu'on comprend sans leur nom, à leur unité.
 const tvSelfExplanatory = {
@@ -1442,9 +1578,9 @@ class _DeviceSummary extends StatelessWidget {
                 ? 'Pas de mesure'
                 // Position et température se lisent d'elles-mêmes ; une
                 // batterie seule à « 100 % » ne dirait pas de quoi il s'agit.
-                : tvSelfExplanatory.contains(primary.name)
+                : tvSpeaksForItself(primary)
                 ? tvReadingValue(primary)
-                : '${tvReadingLabel(primary.name)} ${tvReadingValue(primary)}',
+                : '${tvReadingName(primary)} ${tvReadingValue(primary)}',
             style: TextStyle(
               fontSize: primary == null ? 18 : (large ? 34 : 27),
               fontWeight: FontWeight.w700,
@@ -1468,7 +1604,7 @@ class _DeviceSummary extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.only(top: 4),
             child: Text(
-              '${tvReadingLabel(r.name)} ${tvReadingValue(r)}',
+              '${tvReadingName(r)} ${tvReadingValue(r)}',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(fontSize: 14, color: TvColors.muted),

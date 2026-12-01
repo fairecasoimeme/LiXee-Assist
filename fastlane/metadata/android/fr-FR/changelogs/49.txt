@@ -1,0 +1,6 @@
+• Kiosque : historique par jour, semaine, mois ou année, avec températures et usage des prises.
+• Kiosque : valeurs des appareils IP (météo, EcoWatt, borne…), signal EcoWatt et surplus solaire.
+• LiXee-Box v3.4 : l'abonnement est jugé comme le Linky coupe, délestage par paliers.
+• Triphasé : puissance de chaque phase corrigée en mode historique.
+• Renommer une box .local ne bloque plus les widgets, le kiosque ni les notifications.
+• Les textes du kiosque vous vouvoient.

@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
 
+import '../services/box_energy_api.dart';
 import '../services/energy_advice.dart';
 import '../services/energy_detail_service.dart';
 import '../services/tariff_compare.dart';
 import '../services/widget_data_service.dart';
 import '../tv/tv_theme.dart';
 import 'panel_minicharts.dart';
+import 'panel_solar.dart';
 
 /// Carte du kiosque, au fond des autres vues.
 Widget _card({required Widget child, EdgeInsetsGeometry? padding}) => Container(
@@ -53,12 +55,17 @@ class PanelMonthCard extends StatelessWidget {
   /// version complète.
   final List<DailySample> days;
 
+  /// Les premières 24 heures du mois : rien n'est extrapolé d'une journée
+  /// incomplète, la projection ne veut encore rien dire.
+  final bool tooEarly;
+
   const PanelMonthCard({
     super.key,
     required this.month,
     this.budget = 0,
     this.compact = false,
     this.days = const [],
+    this.tooEarly = false,
   });
 
   /// La carte, ou `null` si l'historique ne couvre pas encore le mois.
@@ -80,6 +87,7 @@ class PanelMonthCard extends StatelessWidget {
       month: month,
       budget: month.euros && budget != null ? budget : 0,
       compact: compact,
+      tooEarly: now.day == 1,
       days: [
         if (withDays && fromBox)
           for (final (i, value) in month.daily.indexed)
@@ -123,7 +131,7 @@ class PanelMonthCard extends StatelessWidget {
       ),
       const SizedBox(height: 6),
       Text(
-        'Ta journée moyenne ce mois-ci : ${_amount(average)} · '
+        'Votre journée moyenne ce mois-ci : ${_amount(average)} · '
         'hier : ${_amount(yesterday)}',
         style: const TextStyle(fontSize: 12.5, color: TvColors.muted),
       ),
@@ -133,22 +141,30 @@ class PanelMonthCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final goal = budget;
+    // Un budget déjà dépassé, lui, se sait dès le premier jour.
+    final early = tooEarly && !(goal > 0 && month.soFar > goal);
     final over = goal > 0 && month.projected > goal;
     final color =
-        goal == 0 ? TvColors.focus : (over ? TvColors.warn : TvColors.ok);
+        goal == 0 || early ? TvColors.focus : (over ? TvColors.warn : TvColors.ok);
     final String note;
-    if (goal == 0) {
+    if (early) {
+      note = 'Trop tôt pour prévoir le mois';
+    } else if (goal == 0) {
       note =
           compact
               ? 'Prévu ≈ ${_amount(month.projected)}'
               : 'À ce rythme : ≈ ${_amount(month.projected)} sur le mois';
       // Sans budget, on dit où le fixer : c'est la box qui le porte.
+    } else if (month.soFar > goal) {
+      note =
+          'Budget dépassé de ${_amount(month.soFar - goal)} · '
+          '≈ ${_amount(month.projected)} prévus';
     } else if (over) {
       note =
-          'À ce rythme, tu dépasseras ton budget de '
+          'À ce rythme, vous dépasserez votre budget de '
           '${_amount(month.projected - goal)}';
     } else {
-      note = 'À ce rythme, tu tiens ton budget de ${_amount(goal.toDouble())}';
+      note = 'À ce rythme, vous tenez votre budget de ${_amount(goal.toDouble())}';
     }
     return _card(
       padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
@@ -198,15 +214,21 @@ class PanelMonthCard extends StatelessWidget {
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
               fontSize: 13,
-              color: goal == 0 ? TvColors.muted : color,
+              color: goal == 0 || early ? TvColors.muted : color,
             ),
           ),
           if (!compact && days.length >= 2) ..._days(),
+          if (!compact && month.subscriptionMissing)
+            const Text(
+              'L\'abonnement n\'est pas saisi : les coûts sont sous-estimés. '
+              'Dans la box : Config, Énergie.',
+              style: TextStyle(fontSize: 12, color: TvColors.warn),
+            ),
           // Le budget se règle sur la box, où il sert aussi à son alerte
           // de dépassement : on dit où le trouver.
           if (goal == 0 && month.euros && !compact)
             const Text(
-              'Fixe ton budget du mois dans la box : Config, Notifications, '
+              'Fixez votre budget du mois dans la box : Config, Notifications, '
               'rubrique Consommation.',
               style: TextStyle(fontSize: 12, color: TvColors.muted),
             ),
@@ -300,6 +322,7 @@ class PanelSavingsView extends StatelessWidget {
           _source(),
           if (PanelMonthCard.of(extras, withDays: true) case final month?)
             month,
+          if (PanelSolarCard.of(extras?.router) case final solar?) solar,
           if (_floor() case final floor?) floor,
           if (_subscription(peaks.data ?? const {}) case final card?) card,
           _TariffCard(snapshot: snapshot, extras: extras),
@@ -349,9 +372,9 @@ class PanelSavingsView extends StatelessWidget {
         const SizedBox(width: 10),
         Expanded(
           child: Text(
-            'Ces conseils sont calculés sur ta consommation réelle, relevée '
-            'par ta box « $box » (${tvAge(snapshot.timestamp)}) : ce sont les '
-            'chiffres de ta maison, pas des moyennes.',
+            'Ces conseils sont calculés sur votre consommation réelle, relevée '
+            'par votre box « $box » (${tvAge(snapshot.timestamp)}) : ce sont les '
+            'chiffres de votre maison, pas des moyennes.',
             style: const TextStyle(fontSize: 13, height: 1.3),
           ),
         ),
@@ -386,7 +409,7 @@ class PanelSavingsView extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _title(Icons.power_outlined, 'Ce qui ne s\'arrête jamais chez toi'),
+          _title(Icons.power_outlined, 'Ce qui ne s\'arrête jamais chez vous'),
           const SizedBox(height: 6),
           Text.rich(
             TextSpan(
@@ -417,14 +440,14 @@ class PanelSavingsView extends StatelessWidget {
             const SizedBox(height: 6),
             Text(
               load.text ??
-                  'Ton heure la plus calme des dernières 24 h : de '
+                  'Votre heure la plus calme des dernières 24 h : de '
                       '${load.hour} h à ${(load.hour! + 1) % 24} h, '
                       '${tvNumber(load.watts)} W en moyenne.',
               style: const TextStyle(fontSize: 12.5, color: TvColors.muted),
             ),
           ],
           _body(
-            'Même quand tout semble éteint, ta maison consomme : frigo, '
+            'Même quand tout semble éteint, votre maison consomme : frigo, '
             'congélateur, box internet, appareils en veille. Pour faire '
             'baisser ce plancher : une multiprise à interrupteur pour la '
             'télé et l\'ordinateur, débrancher les chargeurs, vérifier le '
@@ -460,16 +483,63 @@ class PanelSavingsView extends StatelessWidget {
     final limitVA =
         phase != null ? check.phaseLimitVA! : check.subscribedKVA * 1000;
     final peakVA = phase ?? check.peakVA;
+    // Jugé au sens du Linky : il coupe à 1,3 fois l'abonnement, tenu
+    // plusieurs minutes (sur chaque phase en triphasé).
+    final cutVA = switch (check.cutVA) {
+      final cut? => phase != null ? (limitVA * 1.3).round() : cut,
+      null => null,
+    };
+    final cutRatio = cutVA != null && limitVA > 0 ? cutVA / limitVA : null;
+    String limits(String unit) =>
+        '${tvNumber(limitVA / 1000, decimals: limitVA % 1000 == 0 ? 0 : 1)}'
+        '${cutVA == null ? '' : ', coupure ${tvNumber(cutVA / 1000, decimals: 1)}'}'
+        ' kVA$unit';
     final meter = PanelPeakMeter(
       ratio: limitVA > 0 ? peakVA / limitVA : 0,
+      cut: cutRatio,
       leftLabel:
-          '${phase != null ? 'Ta phase la plus chargée' : 'Ton pic'} : '
+          '${phase != null ? 'Votre phase la plus chargée' : 'Votre pic'} : '
           '${tvNumber(peakVA / 1000, decimals: 1)} kVA',
-      rightLabel:
-          phase != null
-              ? 'max ${tvNumber(limitVA / 1000, decimals: 1)} kVA par phase'
-              : 'max ${check.subscribedKVA} kVA',
+      rightLabel: 'max ${limits(phase != null ? ' par phase' : '')}',
     );
+    // Triphasé : une barre par phase, quand la box donne le pic de chacune,
+    // dans ses conseils (v3.4) ou dans son bilan de puissance.
+    final phases =
+        phase == null
+            ? const <PhasePeak>[]
+            : check.phasePeaks.isNotEmpty
+            ? check.phasePeaks
+            // Un bilan d'avant le filtre du Linky ne s'y compare pas.
+            : check.cutVA == null || (extras?.power?.linky ?? false)
+            ? (extras?.power?.phasePeaks ?? const <PhasePeak>[])
+            : const <PhasePeak>[];
+    final legacy = phases.any((p) => p.legacy);
+    final meters =
+        phases.isEmpty
+            // Juste après la mise à jour de la box, aucun pic n'est connu.
+            ? <Widget>[if (peakVA > 0) meter]
+            : [
+              for (final (i, p) in phases.indexed) ...[
+                if (i > 0) const SizedBox(height: 8),
+                PanelPeakMeter(
+                  ratio: limitVA > 0 ? p.va / limitVA : 0,
+                  cut: cutRatio,
+                  uncertain: p.legacy,
+                  leftLabel:
+                      'Phase ${p.phase} : '
+                      '${tvNumber(p.va / 1000, decimals: 1)} kVA'
+                      '${_peakWhen(p.when)}${p.legacy ? ' *' : ''}',
+                  rightLabel: 'max ${limits('')}',
+                ),
+              ],
+              if (legacy) ...[
+                const SizedBox(height: 6),
+                const Text(
+                  '* Mesuré avant la v3.4 de votre box : peut être surestimé.',
+                  style: TextStyle(fontSize: 12, color: TvColors.muted),
+                ),
+              ],
+            ];
     // Les pics jour par jour que le kiosque a relevés (monophasé : en
     // triphasé, ils portent sur le total, pas sur une phase).
     final days = (peaks.keys.toList()..sort());
@@ -483,8 +553,19 @@ class PanelSavingsView extends StatelessWidget {
               values: [for (final m in months) m.va.toDouble()],
               highlight: months.length - 1,
               line: check.limitVA!.toDouble(),
-              lineLabel: 'Ton abonnement',
-              lineColor: TvColors.bad,
+              lineLabel: cutVA == null ? 'Votre abonnement' : 'Abonnement',
+              lineColor: cutVA == null ? TvColors.bad : TvColors.warn,
+              height: cutVA == null ? 64 : 112,
+              greyed: {
+                for (final (i, m) in months.indexed)
+                  if (m.old) i,
+              },
+              marks: [
+                if (cutRatio != null) ...[
+                  (check.limitVA! * 0.8, '80 %', TvColors.muted),
+                  (check.limitVA! * cutRatio, 'Coupure', TvColors.bad),
+                ],
+              ],
               labels: [
                 _monthLabel(months.first.month),
                 _monthLabel(months.last.month),
@@ -492,12 +573,17 @@ class PanelSavingsView extends StatelessWidget {
             )
             : null;
     final daily =
-        monthly == null && phase == null && recent.length >= 5
+        // Les pics relevés par le kiosque sont instantanés : ils ne disent
+        // rien de l'abonnement au sens du Linky.
+        monthly == null &&
+                phase == null &&
+                check.cutVA == null &&
+                recent.length >= 5
             ? PanelMiniBars(
               values: [for (final d in recent) peaks[d]!.toDouble()],
               highlight: recent.length - 1,
               line: check.subscribedKVA * 1000.0,
-              lineLabel: 'Ton abonnement',
+              lineLabel: 'Votre abonnement',
               lineColor: TvColors.bad,
               labels: [
                 '${recent.first.substring(8)}/${recent.first.substring(5, 7)}',
@@ -505,39 +591,52 @@ class PanelSavingsView extends StatelessWidget {
               ],
             )
             : null;
+    // La box le dit (v3.4) ; sinon, d'après son bilan de puissance.
+    final power = extras?.power;
+    final often90 =
+        check.tightOften ?? (power == null || EnergyAdvice.tightOften(power));
+    // Un pic de l'ancien calcul n'est pas un dépassement certain.
+    final unsure = phases.any((p) => p.legacy && p.va == phase);
+    final measuredPeak = unsure ? '$peak, peut-être surestimé' : peak;
     String text;
     final Color color;
-    if (check.tight) {
+    if (check.pending) {
+      color = TvColors.focus;
+      text =
+          'Votre box mesure maintenant vos appels comme le Linky : encore quelques '
+          'jours avant de juger votre abonnement.';
+    } else if (check.tight) {
       color = TvColors.warn;
       text =
-          'Ton abonnement est juste : ta consommation frôle souvent le '
-          'maximum ($peak sur une minute).$often Évite d\'allumer en même '
-          'temps les gros appareils (four, plaques, radiateurs), ou active la '
+          'Votre abonnement est juste : votre consommation '
+          '${often90 ? 'frôle souvent' : 'a parfois atteint'} le '
+          'maximum ($measuredPeak ${check.cutVA == null ? 'sur une minute' : 'tenus plusieurs minutes'}).$often Évitez d\'allumer en même '
+          'temps les gros appareils (four, plaques, radiateurs), ou activez la '
           'protection anti-coupure.';
     } else if (check.suggestedKVA case final suggested?) {
       color = TvColors.ok;
       text =
-          'En ${check.days} jours, ta consommation n\'a jamais dépassé '
+          'En ${check.days} jours, votre consommation n\'a jamais dépassé '
           '$peak. Un abonnement de $suggested kVA suffirait et coûterait '
-          'moins cher : renseigne-toi auprès de ton fournisseur.';
+          'moins cher : renseignez-vous auprès de votre fournisseur.';
     } else if (!check.measured) {
       color = TvColors.focus;
       text =
-          'Ton compteur ne donne pas sa puissance maximale : le plus fort '
+          'Votre compteur ne donne pas sa puissance maximale : le plus fort '
           "appel relevé quand l'écran tourne est de $peak. Ce n'est "
-          'pas assez sûr pour te conseiller un abonnement plus petit.';
+          'pas assez sûr pour vous conseiller un abonnement plus petit.';
     } else if (check.days < SubscriptionCheck.minDays) {
       color = TvColors.focus;
       text =
-          'Ton plus fort pic : $peak en ${check.days} '
+          'Votre plus fort pic : $peak en ${check.days} '
           '${check.days > 1 ? 'jours' : 'jour'}. Le bilan sera prêt dans '
-          '${SubscriptionCheck.minDays - check.days} jours : il dira si ton '
+          '${SubscriptionCheck.minDays - check.days} jours : il dira si votre '
           'abonnement est bien taillé.';
     } else {
       color = TvColors.focus;
       text =
-          'Ton plus fort pic : $peak en ${check.days} jours. Ton '
-          'abonnement est bien taillé pour ta maison.';
+          'Votre plus fort pic : $peak en ${check.days} jours. Votre '
+          'abonnement est bien taillé pour votre maison.';
     }
     // La phrase de la box, quand c'est elle qui a jugé.
     text = check.text ?? text;
@@ -547,32 +646,48 @@ class PanelSavingsView extends StatelessWidget {
         children: [
           _title(
             Icons.electric_meter_outlined,
-            'Ton abonnement : ${check.subscribedKVA} kVA',
+            'Votre abonnement : ${check.subscribedKVA} kVA',
             color: color,
           ),
           const SizedBox(height: 10),
-          meter,
+          ...meters,
           if (monthly != null) ...[
             const SizedBox(height: 10),
             Text(
               phase != null
-                  ? 'Le plus fort appel de ta phase la plus chargée, mois par mois'
-                  : 'Ton plus fort appel, mois par mois',
+                  ? 'Le plus fort appel de votre phase la plus chargée, mois par mois'
+                  : 'Votre plus fort appel, mois par mois',
               style: const TextStyle(fontSize: 12.5, color: TvColors.muted),
             ),
             const SizedBox(height: 4),
             monthly,
+            if (months.any((m) => m.old))
+              Text(
+                'En gris, l\'ancien calcul de votre box : il surestime.',
+                style: const TextStyle(fontSize: 12, color: TvColors.muted),
+              ),
           ],
           if (daily != null) ...[
             const SizedBox(height: 10),
             const Text(
-              'Ton pic de puissance, jour par jour',
+              'Votre pic de puissance, jour par jour',
               style: TextStyle(fontSize: 12.5, color: TvColors.muted),
             ),
             const SizedBox(height: 4),
             daily,
           ],
           _body(text),
+          // Une information seulement : un pic bref ne fait pas couper.
+          if (check.instantVA case final instant?
+              when check.cutVA != null && instant > check.peakVA)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text(
+                'Pic instantané : ${tvNumber(instant / 1000, decimals: 1)} kVA, '
+                'pour information. Votre Linky ne coupe pas sur un pic bref.',
+                style: const TextStyle(fontSize: 12.5, color: TvColors.muted),
+              ),
+            ),
         ],
       ),
     );
@@ -585,7 +700,9 @@ class PanelSavingsView extends StatelessWidget {
     String name(String ieee) =>
         shedding?.names[ieee] ?? deviceNames[ieee] ?? ieee;
     final names = [for (final ieee in devices) name(ieee)];
-    final active = devices.isNotEmpty;
+    final active = shedding?.enabled ?? false;
+    final plan = shedding?.plan;
+    final tiers = plan?.tiers ?? const <SheddingTier>[];
     final cutting = shedding?.active == true;
     final cut = [
       for (final ieee in shedding?.cut ?? const <String>{}) name(ieee),
@@ -602,12 +719,34 @@ class PanelSavingsView extends StatelessWidget {
             color: active ? TvColors.ok : TvColors.muted,
           ),
           _body(
-            'Quand tu allumes trop d\'appareils à la fois, le disjoncteur '
-            'saute. La box peut l\'éviter : juste avant, elle éteint '
+            'Quand vous allumez trop d\'appareils à la fois, le disjoncteur '
+            'saute. La box peut l\'éviter : juste avant, elle ${tiers.isEmpty ? 'éteint' : 'éteint ou réduit'} '
             'd\'elle-même un gros appareil qui peut attendre, comme un '
             'radiateur ou le chauffe-eau.',
           ),
-          if (cutting) ...[
+          if (plan != null && active) ..._sheddingGauge(plan),
+          if (cutting && tiers.isNotEmpty) ...[
+            _body(
+              'En ce moment, la box réduit la consommation pour que le '
+              'disjoncteur ne saute pas.'
+              '${(shedding?.restoreMinutes ?? 0) > 0 ? ' Elle rétablira tout d\'elle-même quand la consommation aura baissé.' : ''}',
+            ),
+            for (final (i, t) in tiers.indexed) _tier(i, t, cutting: true),
+            if (onRestoreShedding != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 10),
+                child: _RestoreButton(onRestore: onRestoreShedding!),
+              ),
+          ] else if (tiers.isNotEmpty) ...[
+            _body(
+              tiers.length > 1
+                  ? 'Ce qu\'elle réduit, dans l\'ordre, jusqu\'à ce que cela suffise :'
+                  : 'Ce qu\'elle réduit :',
+            ),
+            for (final (i, t) in tiers.indexed) _tier(i, t),
+            if (shedding?.lastAt case final at? when plan!.log.isEmpty)
+              _body('Dernière fois : $at.'),
+          ] else if (cutting) ...[
             _body(
               'En ce moment, la box a coupé '
               '${cut.isEmpty ? 'des appareils' : cut.join(', ')} pour que le '
@@ -625,17 +764,144 @@ class PanelSavingsView extends StatelessWidget {
               _body(
                 shedding?.active == null
                     ? 'Dernière fois : $at. Les appareils coupés restent '
-                        'éteints : pense à les rallumer.'
+                        'éteints : pensez à les rallumer.'
                     : 'Dernière fois : $at.',
               ),
           ] else
             _body(
-              'Pour l\'activer, choisis ces appareils dans la box : menu '
-              'Config, puis Linky, rubrique Délestage.',
+              plan != null
+                  ? 'Pour l\'activer, choisissez ces appareils dans la box : '
+                      'menu Config, puis Délestage.'
+                  : 'Pour l\'activer, choisissez ces appareils dans la box : menu '
+                      'Config, puis Linky, rubrique Délestage.',
             ),
+          if (plan != null) ..._sheddingLog(plan),
         ],
       ),
     );
+  }
+
+  /// Ce qui déclenche le délestage et, avec le filtre du Linky, où il en est.
+  List<Widget> _sheddingGauge(SheddingPlan plan) {
+    final at = extras?.minuteAt;
+    final fresh =
+        at != null &&
+        DateTime.now().difference(at) < const Duration(minutes: 3);
+    final limit = plan.linkyPercent ?? 0;
+    final when = switch (plan.trigger) {
+      'linky' when limit > 0 =>
+        'Elle agit à $limit % du seuil où le compteur coupe'
+            '${plan.cutVA == null ? '' : ' (${tvNumber(plan.cutVA! / 1000, decimals: 1)} kVA tenus plusieurs minutes)'}.',
+      'minute' when (plan.anticipationPercent ?? 0) > 0 =>
+        'Elle agit quand la charge de la dernière minute atteint '
+            '${plan.anticipationPercent} % de votre abonnement.',
+      'meter' => 'Elle agit quand le compteur signale un dépassement.',
+      _ => null,
+    };
+    return [
+      if (when != null) _body(when),
+      if (fresh && plan.trigger == 'linky' && limit > 0 && limit < 100)
+        if (plan.cutPercent case final percent?)
+          Padding(
+            padding: const EdgeInsets.only(top: 10),
+            child: PanelPeakMeter(
+              // Le repère est le délestage, le bout de la jauge la coupure.
+              ratio: percent / limit,
+              cut: 100 / limit,
+              leftLabel: 'En ce moment : $percent % de la coupure',
+              rightLabel: 'délestage à $limit %',
+            ),
+          ),
+    ];
+  }
+
+  /// Un palier : ce que c'est, ce que la box en fait, s'il est appliqué.
+  Widget _tier(int index, SheddingTier tier, {bool cutting = false}) {
+    final on = cutting && tier.applied;
+    return Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 24,
+            child: Text(
+              '${index + 1}.',
+              style: const TextStyle(fontSize: 13, color: TvColors.muted),
+            ),
+          ),
+          Expanded(
+            child: Text.rich(
+              TextSpan(
+                children: [
+                  TextSpan(
+                    text: tier.name,
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  if (tier.action case final action?)
+                    TextSpan(
+                      text: ' · $action',
+                      style: const TextStyle(color: TvColors.muted),
+                    ),
+                  if (tier.watts case final w? when w > 0)
+                    TextSpan(
+                      text: ' · ${tvNumber(w)} W',
+                      style: const TextStyle(color: TvColors.muted),
+                    ),
+                ],
+              ),
+              style: const TextStyle(fontSize: 13),
+            ),
+          ),
+          if (on) ...[
+            const SizedBox(width: 8),
+            const Text(
+              'appliqué',
+              style: TextStyle(
+                fontSize: 12,
+                color: TvColors.warn,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  /// Le bilan du mois et les trois derniers délestages.
+  List<Widget> _sheddingLog(SheddingPlan plan) {
+    String two(int v) => v.toString().padLeft(2, '0');
+    String date(DateTime d) =>
+        '${two(d.day)}/${two(d.month)} à ${two(d.hour)}:${two(d.minute)}';
+    String lasted(SheddingEvent e) {
+      final end = e.end;
+      if (end == null) return 'en cours';
+      final minutes = end.difference(e.start).inMinutes;
+      if (minutes < 1) return 'moins d\'une minute';
+      return minutes < 60
+          ? '$minutes min'
+          : '${minutes ~/ 60} h ${two(minutes % 60)}';
+    }
+
+    final count = plan.monthCount ?? 0;
+    final avoided = plan.monthAvoided ?? 0;
+    return [
+      if (count > 0)
+        _body(
+          'Ce mois-ci : $count délestage${count > 1 ? 's' : ''}'
+          '${avoided > 0 ? ', dont $avoided avant que le compteur ne signale un dépassement' : ''}.',
+        ),
+      for (final e in plan.log.take(3))
+        Padding(
+          padding: const EdgeInsets.only(top: 4),
+          child: Text(
+            '${date(e.start)} · ${lasted(e)}'
+            '${e.avoided ? ' · dépassement évité' : ''}',
+            style: const TextStyle(fontSize: 12, color: TvColors.muted),
+          ),
+        ),
+    ];
   }
 }
 
@@ -687,7 +953,7 @@ class _TariffCard extends StatelessWidget {
             _body(
               tariffs.text ??
                   'Il faut au moins une semaine de relevés, et la puissance '
-                      'de ton abonnement, pour comparer les tarifs.',
+                      'de votre abonnement, pour comparer les tarifs.',
             ),
           ],
         ),
@@ -717,7 +983,7 @@ class _TariffCard extends StatelessWidget {
                   colors.connectionState == ConnectionState.waiting
                       ? 'Calcul en cours…'
                       : 'Il faut au moins une semaine de relevés, et la '
-                          'puissance de ton abonnement, pour comparer les '
+                          'puissance de votre abonnement, pour comparer les '
                           'tarifs.',
                 ),
               ],
@@ -735,9 +1001,8 @@ class _TariffCard extends StatelessWidget {
     final best = r.cheapest;
     final yearMine = current == null ? null : r.costOf(current, yearly: true);
     final yearBest = r.costOf(best.option, yearly: true);
-    final paid = (extras?.daily ?? const <DailySample>[])
-        .take((extras?.daily.length ?? 1) - 1)
-        .fold<double>(0, (sum, d) => sum + d.costEur);
+    final paid = paidOver(extras?.daily ?? const [], r.days);
+    final missing = extras?.advice?.month?.subscriptionMissing ?? false;
 
     String verdict;
     Color color;
@@ -751,12 +1016,12 @@ class _TariffCard extends StatelessWidget {
     } else if (mine == null) {
       color = TvColors.focus;
       verdict =
-          'Sur un an, l\'option la moins chère pour toi serait '
+          'Sur un an, l\'option la moins chère pour vous serait '
           '${best.option.label}, ≈ ${_eur(yearBest!.totalEur)}.';
     } else if (best.option == current || mine.totalEur - best.totalEur < 0.5) {
       color = TvColors.ok;
       verdict =
-          'Ton option, ${current!.label}, est déjà la moins chère pour ta '
+          'Votre option, ${current!.label}, est déjà la moins chère pour votre '
           'consommation.';
     } else {
       color = TvColors.warn;
@@ -764,11 +1029,11 @@ class _TariffCard extends StatelessWidget {
       verdict =
           saving > 0
               ? r.offPeakSource == OffPeakSource.daily
-                  ? 'Avec ${best.option.label}, tu paierais ≈ ${_eur(saving)} '
+                  ? 'Avec ${best.option.label}, vous paieriez ≈ ${_eur(saving)} '
                       'de moins par an.'
                   // En Base, les heures sont supposées : une piste, pas
                   // une certitude.
-                  : 'Avec ${best.option.label}, tu pourrais payer de l\'ordre '
+                  : 'Avec ${best.option.label}, vous pourriez payer de l\'ordre '
                       'de ${_eur(saving)} de moins par an : une estimation, à '
                       'confirmer.'
               : 'Sur ces jours, ${best.option.label} aurait coûté moins '
@@ -791,7 +1056,7 @@ class _TariffCard extends StatelessWidget {
             SizedBox(width: isBest ? 6 : 11),
             Expanded(
               child: Text(
-                '${cost.option.label}${isMine ? ' · ton option' : ''}'
+                '${cost.option.label}${isMine ? ' · votre option' : ''}'
                 '${cost.kva != (snapshot.subscribedPowerVA! / 1000).round() ? ' (${cost.kva} kVA)' : ''}',
                 style: TextStyle(
                   fontSize: 14,
@@ -824,27 +1089,36 @@ class _TariffCard extends StatelessWidget {
     final notes = <String>[
       switch (r.offPeakSource) {
         OffPeakSource.daily =>
-          'Tes heures creuses : ${(r.offPeakShare * 100).round()} % de ta '
+          'Vos heures creuses : ${(r.offPeakShare * 100).round()} % de votre '
               'consommation, d\'après les totaux de chaque jour.',
         OffPeakSource.lastDay =>
-          'Tes heures creuses : ${(r.offPeakShare * 100).round()} % de ta '
+          'Vos heures creuses : ${(r.offPeakShare * 100).round()} % de votre '
               'consommation, mesurées sur les dernières 24 heures seulement.',
         OffPeakSource.assumed =>
-          'En Base, ta box ne garde pas l\'heure de ta consommation : la part '
+          'En Base, votre box ne garde pas l\'heure de votre consommation : la part '
               'des heures creuses (${(r.offPeakShare * 100).round()} %) est '
               'estimée sur les dernières 24 heures, de 22 h à 6 h. Heures '
               'creuses et Tempo sont donc des estimations.',
         OffPeakSource.hours =>
-          'Tes heures creuses : ${(r.offPeakShare * 100).round()} % de ta '
+          'Vos heures creuses : ${(r.offPeakShare * 100).round()} % de votre '
               'consommation, mesurées de 22 h à 6 h, jour par jour.',
       },
       if (r.colorsKnown case final known? when known < r.days)
-        'Couleur Tempo connue pour $known jour${known > 1 ? 's' : ''} sur '
-            '${r.days} : les autres sont comptés au prix moyen de la saison.',
-      if (r.redDays == 0)
+        known == 0
+            ? 'Votre box ne connaît pas la couleur Tempo de ces jours : ils sont '
+                'comptés au prix moyen de la saison.'
+            : 'Couleur Tempo connue pour $known jour${known > 1 ? 's' : ''} sur '
+                '${r.days} : les autres sont comptés au prix moyen de la saison.',
+      // Sans couleur connue, on ne sait rien des jours rouges.
+      if (r.colorsKnown == 0)
+        'Le calcul sur un an compte '
+            '${r.seasonMeasured ? 'autant de jours rouges que la dernière saison' : '22 jours rouges'}, '
+            'l\'hiver. Si vous vous chauffez à l\'électricité, ils coûteront plus '
+            'que ça.'
+      else if (r.redDays == 0)
         'Aucun jour rouge sur ces ${r.days} jours : le calcul sur un an en '
             '${r.seasonMeasured ? 'compte autant que la dernière saison' : 'compte 22'}, '
-            'l\'hiver. Si tu te chauffes à l\'électricité, ils coûteront plus '
+            'l\'hiver. Si vous vous chauffez à l\'électricité, ils coûteront plus '
             'que ça.'
       else
         'Sur ces jours : ${r.redDays} jour${r.redDays > 1 ? 's' : ''} rouge'
@@ -864,18 +1138,27 @@ class _TariffCard extends StatelessWidget {
             color: color,
           ),
           _body(
-            'Le tarif réglementé d\'EDF (Tarif Bleu) appliqué à ta '
+            'Le tarif réglementé d\'EDF (Tarif Bleu) appliqué à votre '
             'consommation des ${r.days} derniers jours, abonnement compris :',
           ),
           const SizedBox(height: 6),
           for (final cost in r.period) row(cost),
-          if (paid > 0)
+          if (paid != null)
             Padding(
               padding: const EdgeInsets.only(top: 2),
               child: Text(
-                'Avec les prix saisis dans ta box : ${_eur(paid)}.',
+                'Avec les prix${missing ? '' : ', l\'abonnement'} et les taxes saisis dans votre box, '
+                '${paid.days == r.days ? 'sur ces ${r.days} jours : ${_eur(paid.eur)}' : 'sur ${paid.days} jours : ${_eur(paid.eur)}, soit ${_eur(paid.eur / paid.days)} par jour${mine == null ? '' : ' (votre option : ${_eur(mine.totalEur / r.days)} par jour)'}'}.',
                 style: const TextStyle(fontSize: 12.5, color: TvColors.muted),
               ),
+            ),
+          // L'écart vient alors surtout de là : on le dit, avec ce qui se
+          // compare vraiment.
+          if (paid != null && missing)
+            Text(
+              'L\'abonnement n\'est pas saisi dans votre box : les coûts sont '
+              'sous-estimés.${mine == null ? '' : ' À comparer à l\'énergie seule de votre option : ${paid.days == r.days ? _eur(mine.energyEur) : '${_eur(mine.energyEur / r.days)} par jour'}.'}',
+              style: const TextStyle(fontSize: 12.5, color: TvColors.warn),
             ),
           const SizedBox(height: 6),
           Text(
@@ -903,8 +1186,8 @@ class _TariffCard extends StatelessWidget {
           Text(
             r.gridFrom != null
                 ? 'Grille du ${_date(r.gridFrom!)}, TTC'
-                    '${r.gridOutdated ? ' : elle a plus de sept mois, mets à jour ta box' : ''}'
-                    ' · couleurs Tempo relevées par ta box.'
+                    '${r.gridOutdated ? ' : elle a plus de sept mois, mettez à jour votre box' : ''}'
+                    ' · couleurs Tempo relevées par votre box.'
                 : 'Grille du ${RegulatedTariffs.validFrom.day}er août '
                     '${RegulatedTariffs.validFrom.year}, TTC · couleurs Tempo : RTE.',
             style: TextStyle(
@@ -916,6 +1199,15 @@ class _TariffCard extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Quand un pic a eu lieu : « · le 12/10/2026 », ou « · janv. 26 » si la box
+/// n'en garde que le mois.
+String _peakWhen(String? when) {
+  if (when == null || when.isEmpty) return '';
+  final m = RegExp(r'^(\d{4})-(\d{2})-(\d{2})$').firstMatch(when);
+  if (m != null) return ' · le ${m.group(3)}/${m.group(2)}/${m.group(1)}';
+  return ' · ${_monthLabel(when)}';
 }
 
 /// « 2026-11 » → « nov. 26 ».

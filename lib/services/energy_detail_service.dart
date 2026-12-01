@@ -6,6 +6,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'box_advice.dart';
 import 'box_client.dart';
 import 'box_energy_api.dart';
+import 'energy_history_api.dart';
+import 'solar_router.dart';
 import 'widget_data_service.dart';
 
 /// Un compteur à impulsions suivi par la box en plus du Linky.
@@ -173,7 +175,17 @@ class EnergyExtras {
   /// pour une box plus ancienne, dont l'application fait les calculs.
   final BoxAdvice? advice;
 
+  /// Températures des 24 dernières heures (v3.3), une par sonde choisie
+  /// sur la box.
+  final List<HourlyTemperature> temperatures;
+
+  /// Le routeur solaire de la box (v3.4) ; relevé à chaque fois, jamais
+  /// enregistré.
+  final SolarRouter? router;
+
   const EnergyExtras({
+    this.temperatures = const [],
+    this.router,
     this.advice,
     this.subMeterColors = const {},
     this.utilities = const [],
@@ -228,6 +240,8 @@ class EnergyExtras {
         minuteAt: DateTime.now(),
         minuteLoad: load,
         advice: advice,
+        temperatures: temperatures,
+        router: router,
       );
 
   /// Ce relevé, complété par [known] là où il est revenu vide : une
@@ -259,6 +273,8 @@ class EnergyExtras {
       minuteAt: minuteAt ?? known.minuteAt,
       minuteLoad: minuteLoad ?? known.minuteLoad,
       advice: advice ?? known.advice,
+      temperatures: temperatures.isEmpty ? known.temperatures : temperatures,
+      router: router ?? known.router,
     );
   }
 
@@ -278,6 +294,32 @@ class EnergyExtras {
     minuteAt: minuteAt,
     minuteLoad: minuteLoad,
     advice: advice,
+    temperatures: temperatures,
+    router: router,
+  );
+
+  /// La même chose, avec les températures et le routeur solaire.
+  EnergyExtras withHome(
+    List<HourlyTemperature> temperatures,
+    SolarRouter? router,
+  ) => EnergyExtras(
+    subMeterColors: subMeterColors,
+    utilities: utilities,
+    prices: prices,
+    tariff: tariff,
+    daily: daily,
+    shedding: shedding,
+    thresholds: thresholds,
+    power: power,
+    floorW: floorW,
+    boxAlerts: boxAlerts,
+    modern: modern,
+    minuteVA: minuteVA,
+    minuteAt: minuteAt,
+    minuteLoad: minuteLoad,
+    advice: advice,
+    temperatures: temperatures,
+    router: router,
   );
 
   EnergyExtras withTariff(TariffNow? tariff) => EnergyExtras(
@@ -296,6 +338,8 @@ class EnergyExtras {
     minuteAt: minuteAt,
     minuteLoad: minuteLoad,
     advice: advice,
+    temperatures: temperatures,
+    router: router,
   );
 
   Map<String, dynamic> toJson() => {
@@ -311,6 +355,8 @@ class EnergyExtras {
     'boxAlerts': boxAlerts.map((a) => a.toJson()).toList(),
     'modern': modern,
     if (advice != null) 'advice': advice!.toJson(),
+    if (temperatures.isNotEmpty)
+      'temperatures': [for (final t in temperatures) t.toJson()],
   };
 
   factory EnergyExtras.fromJson(Map<String, dynamic> json) => EnergyExtras(
@@ -358,6 +404,10 @@ class EnergyExtras {
             .toList() ??
         const [],
     modern: json['modern'] == true,
+    temperatures: [
+      for (final t in (json['temperatures'] as List? ?? const []))
+        HourlyTemperature.fromJson(t as Map<String, dynamic>),
+    ],
     advice:
         json['advice'] is Map
             ? BoxAdvice.fromJson(json['advice'] as Map<String, dynamic>)
@@ -428,6 +478,12 @@ class Shedding {
   /// elle ne le fait pas.
   final int restoreMinutes;
 
+  /// Les paliers (v3.4), qui ne sont pas que des prises.
+  final SheddingPlan? plan;
+
+  /// La box a-t-elle quelque chose à réduire ?
+  bool get enabled => devices.isNotEmpty || (plan?.tiers.isNotEmpty ?? false);
+
   const Shedding(
     this.devices, {
     this.lastAt,
@@ -435,6 +491,7 @@ class Shedding {
     this.names = const {},
     this.cut = const {},
     this.restoreMinutes = 0,
+    this.plan,
   });
 
   Map<String, dynamic> toJson() => {
@@ -444,6 +501,7 @@ class Shedding {
     'names': names,
     'cut': cut.toList(),
     'restoreMinutes': restoreMinutes,
+    if (plan != null) 'plan': plan!.raw,
   };
 
   factory Shedding.fromJson(Map<String, dynamic> json) => Shedding(
@@ -457,6 +515,7 @@ class Shedding {
     },
     cut: {for (final d in (json['cut'] as List?) ?? const []) '$d'},
     restoreMinutes: json['restoreMinutes'] as int? ?? 0,
+    plan: json['plan'] is Map ? SheddingPlan.parse(json['plan'] as Map) : null,
   );
 }
 
@@ -603,10 +662,39 @@ class EnergyDetailService {
   static final Map<String, DateTime> _lastFetch = {};
   static final Map<String, DateTime> _lastTariff = {};
 
-  /// Les box qui ont `/api/energy/advice` (v3.3) : `false` pour une box qui
-  /// ne l'a pas, absente tant que la question n'est pas tranchée. Comme les
-  /// routes v2.26, la route n'est pas réessayée à chaque relevé.
-  static final Map<String, bool> _hasAdvice = {};
+  /// Une box v3.4 redonne le risque de coupure avec la météo : la relire
+  /// chaque minute. Un peu moins, pour ne pas sauter un relevé du kiosque.
+  static const _weatherInterval = Duration(seconds: 50);
+  static final Map<String, DateTime> _lastWeather = {};
+
+  /// Le surplus solaire bouge vite : avec un routeur en marche, il est relu
+  /// chaque minute. Une box sans la route n'est réinterrogée qu'une heure
+  /// plus tard.
+  static final Map<String, DateTime> _lastRouter = {};
+  static final Map<String, DateTime> _noRouterAt = {};
+
+  /// Quand une box a répondu ne pas avoir `/api/energy/advice` (avant la
+  /// v3.3). La route n'est réessayée qu'une heure plus tard : un kiosque
+  /// reste allumé des semaines, et sa box peut être mise à jour entre-temps.
+  static final Map<String, DateTime> _noAdviceAt = {};
+  static const _adviceRetry = Duration(hours: 1);
+
+  /// La première comparaison des tarifs lit un mois d'archives sur la box :
+  /// les trois secondes d'une requête locale peuvent ne pas suffire.
+  static const _adviceTimeout = Duration(seconds: 10);
+
+  /// La box a-t-elle la route des conseils ? `null` tant que rien ne le dit :
+  /// une requête restée sans réponse ([failed]) ne prouve rien, même si la
+  /// box répond par ailleurs.
+  @visibleForTesting
+  static bool? adviceVerdict({
+    required String? body,
+    required bool failed,
+    required bool boxAnswered,
+  }) {
+    if (body != null) return BoxAdvice.parse(body) != null;
+    return failed || !boxAnswered ? null : false;
+  }
 
   /// Une requête dont l'échec ne coûte qu'une partie vide.
   static Future<String?> _get(BoxRoute route, String path) async {
@@ -634,9 +722,9 @@ class EnergyDetailService {
     }
   }
 
-  /// Relève la box si c'est le moment : le tarif toutes les deux minutes,
-  /// le reste toutes les dix. `null` si rien n'était dû, ou si la box n'a
-  /// pas répondu. [route] n'est appelé que si un relevé est dû.
+  /// Relève la box si c'est le moment : le tarif toutes les deux minutes
+  /// (le risque de coupure chaque minute en v3.4), le reste toutes les dix.
+  /// `null` si rien n'était dû, ou si la box n'a pas répondu. [route] n'est appelé que si un relevé est dû.
   static Future<EnergyExtras?> refreshIfDue(
     BoxDevice device,
     EnergyExtras? previous,
@@ -648,22 +736,42 @@ class EnergyDetailService {
     }
 
     final full = due(_lastFetch, _interval);
-    if (!full && !due(_lastTariff, _tariffInterval)) return null;
+    final tariffDue = full || due(_lastTariff, _tariffInterval);
+    final liveRisk = previous?.advice?.liveRisk ?? false;
+    final weatherDue = liveRisk && due(_lastWeather, _weatherInterval);
+    final routerDue =
+        (previous?.router?.enabled ?? false) &&
+        due(_lastRouter, _weatherInterval);
+    if (!tariffDue && !weatherDue && !routerDue) return null;
     final reached = await route();
     if (reached == null) return null;
     try {
       final known = previous ?? await read(device.name);
-      // Les conseils de la box, s'il elle sait les calculer : avant le reste,
+      // Les conseils de la box, si elle sait les calculer : avant le reste,
       // dont ils dispensent des alertes.
       String? adviceBody;
-      if (full && _hasAdvice[device.key] != false) {
-        adviceBody = await _get(reached, '/api/energy/advice');
+      var adviceFailed = false;
+      final absentAt = _noAdviceAt[device.key];
+      final askAdvice =
+          full &&
+          (absentAt == null ||
+              DateTime.now().difference(absentAt) >= _adviceRetry);
+      if (askAdvice) {
+        try {
+          adviceBody = await BoxClient.get(
+            reached.withTimeout(
+              reached.timeout > _adviceTimeout
+                  ? reached.timeout
+                  : _adviceTimeout,
+            ),
+            '/api/energy/advice',
+          );
+        } catch (e) {
+          adviceFailed = true;
+          print('[ENERGY] /api/energy/advice: ${e.runtimeType}');
+        }
       }
       final advice = adviceBody == null ? null : BoxAdvice.parse(adviceBody);
-      // Une réponse qui n'est pas la sienne tranche ; un silence peut venir
-      // du tunnel, et n'est tranché qu'avec la réponse au tarif plus bas.
-      if (advice != null) _hasAdvice[device.key] = true;
-      if (adviceBody != null && advice == null) _hasAdvice[device.key] = false;
 
       var extras =
           full
@@ -671,15 +779,25 @@ class EnergyDetailService {
               : (known ?? const EnergyExtras());
       if (full) _lastFetch[device.key] = DateTime.now();
       if (advice != null) {
-        extras = extras.withAdvice(advice);
-      } else if (!full && extras.advice != null) {
-        // Entre deux relevés complets, la météo de l'électricité seule.
+        extras = extras.withAdvice(advice.following(known?.advice));
+        _lastWeather[device.key] = DateTime.now();
+      } else if (!full && (tariffDue || weatherDue) && extras.advice != null) {
+        // Entre deux relevés complets, la météo de l'électricité seule, et
+        // le risque de coupure d'une box v3.4.
         final body = await _get(reached, '/api/energy/advice?part=weather');
-        if (body != null) extras = extras.withAdvice(extras.advice!.withWeather(body));
+        if (body != null) {
+          extras = extras.withAdvice(extras.advice!.withWeather(body));
+          _lastWeather[device.key] = DateTime.now();
+        }
+      }
+      // Températures et routeur solaire : des routes venues avec les conseils.
+      if (extras.advice != null && (full || routerDue)) {
+        extras = await _home(reached, extras, temperatures: full);
       }
       var tariffAnswered = false;
       try {
-        final body = await BoxClient.get(reached, '/api/tariff');
+        final body =
+            tariffDue ? await BoxClient.get(reached, '/api/tariff') : null;
         tariffAnswered = body != null;
         // Une réponse vide ou illisible — le tunnel coupe parfois — garde le
         // tarif connu : sans cela, le bandeau du tarif apparaissait puis
@@ -693,11 +811,23 @@ class EnergyDetailService {
         print('[ENERGY] /api/tariff: ${e.runtimeType}');
       }
       // La box répond, mais pas à la route des conseils : box ancienne, dont
-      // l'application refait les calculs.
-      if (full && adviceBody == null && tariffAnswered && known?.advice == null) {
-        _hasAdvice.putIfAbsent(device.key, () => false);
+      // l'application refait les calculs. Des conseils déjà reçus ne sont
+      // abandonnés qu'une fois trop vieux.
+      if (askAdvice) {
+        final has = adviceVerdict(
+          body: adviceBody,
+          failed: adviceFailed,
+          boxAnswered: tariffAnswered,
+        );
+        if (has == true) _noAdviceAt.remove(device.key);
+        if (has == false && extras.advice == null) {
+          _noAdviceAt[device.key] = DateTime.now();
+        }
       }
-      if (_hasAdvice[device.key] == false && extras.advice != null) {
+      if (extras.advice case final kept?
+          when full &&
+              advice == null &&
+              DateTime.now().difference(kept.receivedAt) >= _adviceRetry) {
         extras = extras.withAdvice(null);
       }
       final prefs = await SharedPreferences.getInstance();
@@ -710,6 +840,37 @@ class EnergyDetailService {
       print('[ENERGY] Détail indisponible: $e');
       return null;
     }
+  }
+
+  /// Les températures des 24 heures et le routeur solaire, l'un après
+  /// l'autre. Ce qui ne répond pas garde sa dernière valeur.
+  static Future<EnergyExtras> _home(
+    BoxRoute route,
+    EnergyExtras extras, {
+    required bool temperatures,
+  }) async {
+    var curves = extras.temperatures;
+    if (temperatures) {
+      final body = await _get(route, '/api/energy/temperature?time=hour');
+      curves = (body == null ? null : HourlyTemperature.parse(body)) ?? curves;
+    }
+    var router = extras.router;
+    final key = route.device.key;
+    final absent = _noRouterAt[key];
+    if (absent == null ||
+        DateTime.now().difference(absent) >= _adviceRetry) {
+      try {
+        final body = await BoxClient.get(route, '/api/router');
+        final fresh = body == null ? null : SolarRouter.parse(body);
+        _lastRouter[key] = DateTime.now();
+        // Une box qui l'a déjà donné a pu refuser une requête de trop.
+        if (fresh == null && router == null) _noRouterAt[key] = DateTime.now();
+        router = fresh ?? router;
+      } catch (e) {
+        print('[ENERGY] /api/router: ${e.runtimeType}');
+      }
+    }
+    return extras.withHome(curves, router);
   }
 
   /// Relève les sous-compteurs, puis les compteurs de gaz et d'eau.
@@ -850,6 +1011,7 @@ class EnergyDetailService {
         if (d.cut) d.ieee,
     },
     restoreMinutes: s.restoreMinutes,
+    plan: s.plan,
   );
 
   /// Relit la moyenne sur une minute et l'état du délestage (v2.26) : à

@@ -397,6 +397,13 @@ void main() {
   });
 
   group('triphasé', () {
+    LinkySnapshot historic(Map<String, dynamic> json) =>
+        LinkySnapshot.fromLinkyJson(
+          {'2817_13': 15, '65382_768': 2, ...json},
+          deviceName: 'tri',
+          source: LinkySource.local,
+        );
+
     // Relevé réel d'un compteur standard tri de 3 kVA (box « test »).
     final tri = LinkySnapshot.fromLinkyJson(
       {
@@ -422,19 +429,47 @@ void main() {
     });
 
     test('en historique tri, l\'intensité vaut pour chaque phase', () {
-      final s = LinkySnapshot.fromLinkyJson(
-        {
-          '2820_1295': 900,
-          '2820_2319': 500,
-          '2820_2575': 300,
-          '2817_13': 15,
-          '65382_768': 2,
-        },
-        deviceName: 'tri',
-        source: LinkySource.local,
-      );
+      // Ce mode ne publie que la puissance totale et les intensités.
+      final s = historic({'2820_1295': 1000, '2820_1288': 2});
       expect(s.subscribedPowerVA, 9000);
       expect(s.phaseLimitVA, 3000);
+    });
+
+    test('en historique tri, PAPP est répartie selon les intensités', () {
+      final s = historic({
+        '2820_1295': 3001,
+        '2820_1288': 1,
+        '2820_2312': 2,
+        '2820_2568': 3,
+        // Attributs présents mais jamais remplis dans ce mode.
+        '2820_2319': 0,
+        '2820_2575': 0,
+      });
+      expect(s.phasePowersVA, [500, 1000, 1501]);
+      expect(s.apparentPowerVA, 3001);
+    });
+
+    test('en historique tri, intensités nulles ou PAPP absente', () {
+      expect(
+        historic({
+          '2820_1295': 100,
+          '2820_1288': 0,
+          '2820_2312': 0,
+          '2820_2568': 0,
+        }).phasePowersVA,
+        [33, 33, 34],
+      );
+      expect(
+        historic({'2820_1288': 1, '2820_2312': 2}).phasePowersVA,
+        [200, 400, 0],
+      );
+    });
+
+    test('en historique tri sans intensités, le total seul', () {
+      final s = historic({'2820_1295': 1200});
+      expect(s.threePhase, isFalse);
+      expect(s.apparentPowerVA, 1200);
+      expect(s.subscribedPowerVA, 9000);
     });
 
     test('monophasé : une seule jauge, et l\'historique en ampères', () {

@@ -175,6 +175,22 @@ class TariffComparison {
       (yearly ? year : period).where((c) => c.option == option).firstOrNull;
 }
 
+/// Ce que les [days] derniers jours complets ont coûté aux prix saisis dans
+/// la box, pour le montrer à côté d'une comparaison sur ces mêmes jours : la
+/// box (v3.3) compare les jours de son archive, parfois moins nombreux que
+/// ceux de l'historique, et parfois un ou deux de plus. Le nombre de jours
+/// réellement comptés est rendu avec le montant ; `null` sans prix.
+({int days, double eur})? paidOver(List<DailySample> daily, int days) {
+  // Le dernier jour, aujourd'hui, est incomplet.
+  final complete = daily.length - 1;
+  final count = days < complete ? days : complete;
+  if (count <= 0) return null;
+  final eur = daily
+      .sublist(complete - count, complete)
+      .fold<double>(0, (sum, d) => sum + d.costEur);
+  return eur > 0 ? (days: count, eur: eur) : null;
+}
+
 /// Compare les options du tarif réglementé sur la consommation réelle de
 /// la maison.
 class TariffCompare {

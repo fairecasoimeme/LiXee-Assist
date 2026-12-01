@@ -108,12 +108,17 @@ class MonthOutlook {
   final double? budget;
   final List<double> daily;
 
+  /// Des prix du kWh sont saisis sur la box, mais pas l'abonnement (v3.4) :
+  /// les coûts sont sous-estimés.
+  final bool subscriptionMissing;
+
   const MonthOutlook(
     this.soFar,
     this.projected, {
     required this.euros,
     this.budget,
     this.daily = const [],
+    this.subscriptionMissing = false,
   });
 }
 
@@ -137,6 +142,28 @@ class SubscriptionCheck {
   /// alors juste, et le risque de coupure réel.
   final bool tight;
 
+  /// Frôle-t-elle le maximum chaque semaine ou plus souvent, ou seulement
+  /// de temps en temps ? `null` si la box ne le dit pas (avant la v3.4).
+  final bool? tightOften;
+
+  /// Le pic de chaque phase, en triphasé.
+  final List<PhasePeak> phasePeaks;
+
+  /// Puissance au-delà de laquelle le Linky coupe si elle est tenue
+  /// plusieurs minutes. Connue, elle dit que [peakVA] est le filtre du
+  /// Linky, et non la moyenne sur une minute.
+  final int? cutVA;
+
+  /// Le pic instantané, pour information : le Linky ne coupe pas dessus.
+  final int? instantVA;
+
+  /// Plus fort appel des mois restés à l'ancien calcul, surestimé.
+  final int? oldPeakVA;
+
+  /// Trop peu de jours au nouveau calcul pour juger, alors que l'ancien
+  /// frôlait souvent le maximum : ni verdict, ni conseil.
+  final bool pending;
+
   /// Le compteur publie-t-il son pic du jour ? Sinon, le pic n'est vu que
   /// lors des relevés du kiosque et peut être sous-estimé : aucun palier
   /// plus bas n'est alors conseillé, un disjoncteur qui saute coûtant
@@ -154,7 +181,8 @@ class SubscriptionCheck {
   /// Calculé par la box : la limite à laquelle comparer le plus fort appel
   /// de chaque mois connu, et sa phrase.
   final int? limitVA;
-  final List<({String month, int va})> months;
+  /// [old] : mois resté à l'ancien calcul, surestimé (transition de la v3.4).
+  final List<({String month, int va, bool old})> months;
   final String? text;
 
   const SubscriptionCheck({
@@ -170,6 +198,12 @@ class SubscriptionCheck {
     this.suggestedKVA,
     this.measured = true,
     this.tight = false,
+    this.tightOften,
+    this.phasePeaks = const [],
+    this.cutVA,
+    this.instantVA,
+    this.oldPeakVA,
+    this.pending = false,
   });
 
   /// Jours d'observation avant de conseiller quoi que ce soit.
@@ -217,11 +251,11 @@ class CutRisk {
   String get advice =>
       boxAdvice ??
       switch (level) {
-    RiskLevel.low => 'Tu as de la marge avant que le disjoncteur saute.',
+    RiskLevel.low => 'Vous avez de la marge avant que le disjoncteur saute.',
     RiskLevel.medium =>
-      'Évite d\'allumer un autre gros appareil en même temps.',
+      'Évitez d\'allumer un autre gros appareil en même temps.',
     RiskLevel.high =>
-      'Éteins un appareil maintenant : le disjoncteur risque de sauter.',
+      'Éteignez un appareil maintenant : le disjoncteur risque de sauter.',
   };
 }
 
@@ -242,6 +276,11 @@ class EnergyAdvice {
   /// dix minutes : au-delà de cet âge, la moyenne sur une minute relue à
   /// chaque relevé dit mieux ce qui se passe.
   static const boxRiskMaxAge = Duration(minutes: 2);
+
+  /// Depuis la v3.4, la box le donne à chaque relevé, et elle en est la
+  /// seule source : il vaut jusqu'au relevé suivant, cinq minutes plus tard
+  /// au réglage le plus lent du kiosque.
+  static const liveRiskMaxAge = Duration(minutes: 6);
 
   static String _day(TempoColor color) => switch (color) {
     TempoColor.blue => 'jour bleu',
@@ -290,35 +329,35 @@ class EnergyAdvice {
       level = PriceLevel.peak;
       advice =
           tariff.isEjpPeak
-              ? "L'électricité est très chère aujourd'hui : réduis au maximum, "
+              ? "L'électricité est très chère aujourd'hui : réduisez au maximum, "
                   'surtout le chauffage et le four.'
               : "Jour rouge : l'électricité est très chère jusqu'à "
-                  '${next ?? '22 h'}. Évite le four, le sèche-linge et le '
+                  '${next ?? '22 h'}. Évitez le four, le sèche-linge et le '
                   'chauffage d\'appoint.';
     } else if (today == TempoColor.white && peakHours) {
       level = PriceLevel.expensive;
       advice =
-          "Jour blanc : l'électricité est plus chère. Décale ce qui peut "
+          "Jour blanc : l'électricité est plus chère. Décalez ce qui peut "
           'attendre les heures creuses, à partir de ${next ?? '22 h'}.';
     } else if (tariff.isBase) {
       level = PriceLevel.flat;
       advice =
           'Le prix est le même à toute heure : ce qui compte, c\'est ce que '
-          'tu consommes au total.';
+          'vous consommez au total.';
     } else if (peakHours) {
       level = PriceLevel.normal;
       advice =
-          'Si tu peux, garde les gros appareils (lave-linge, lave-vaisselle, '
+          'Si vous pouvez, gardez les gros appareils (lave-linge, lave-vaisselle, '
           'sèche-linge) pour les heures creuses${next == null ? '' : ', dès $next'}.';
     } else if (today == TempoColor.red) {
       level = PriceLevel.cheap;
       advice =
-          'Jour rouge, mais heures creuses : profites-en pour ce qui ne peut '
+          'Jour rouge, mais heures creuses : profitez-en pour ce qui ne peut '
           'pas attendre, car dès 6 h le prix grimpe fortement.';
     } else {
       level = PriceLevel.cheap;
       advice =
-          "C'est le bon moment : lance la machine, le lave-vaisselle ou la "
+          "C'est le bon moment : lancez la machine, le lave-vaisselle ou la "
           'recharge de la voiture.';
     }
 
@@ -327,7 +366,7 @@ class EnergyAdvice {
     if (injecting && level != PriceLevel.peak) {
       level = PriceLevel.surplus;
       advice =
-          'Tes panneaux produisent plus que tu ne consommes : c\'est le '
+          'Vos panneaux produisent plus que vous ne consommez : c\'est le '
           'moment de lancer un appareil.';
     }
 
@@ -368,9 +407,10 @@ class EnergyAdvice {
   /// 90 % agir. En triphasé, c'est la phase la plus chargée qui compte, sur
   /// son tiers de l'abonnement.
   static CutRisk? cutRisk(LinkySnapshot snapshot, EnergyExtras? extras) {
-    if (extras?.advice case final box?
-        when DateTime.now().difference(box.receivedAt) < boxRiskMaxAge) {
-      return box.cutRisk;
+    if (extras?.advice case final box?) {
+      final age = DateTime.now().difference(box.riskAt);
+      if (box.liveRisk) return age < liveRiskMaxAge ? box.cutRisk : null;
+      if (age < boxRiskMaxAge) return box.cutRisk;
     }
     RiskLevel level(double ratio) =>
         ratio >= 0.9
@@ -499,6 +539,13 @@ class EnergyAdvice {
     );
   }
 
+  /// La consommation frôle-t-elle le maximum chaque semaine ou plus souvent ?
+  static bool tightOften(PowerSummary summary) {
+    const weekly = {PeakRate.daily, PeakRate.weekly};
+    return weekly.contains(summary.rates[90]) ||
+        weekly.contains(summary.rates[100]);
+  }
+
   /// Le bilan d'après les mesures de la box (v2.26) : la moyenne sur une
   /// minute, celle qui fait couper le compteur, sur jusqu'à deux ans.
   static SubscriptionCheck _fromSummary(PowerSummary summary) {
@@ -508,16 +555,29 @@ class EnergyAdvice {
     // tiers de l'abonnement : son pic, ramené aux trois phases, dit quel
     // abonnement la porterait.
     final phasePeak = summary.threePhase ? summary.worstPhaseVa1m : null;
-    final sizing = phasePeak != null ? phasePeak * 3 : peak;
+    // Par prudence, une baisse se dimensionne aussi sur les anciens mois.
+    final old = summary.oldPeakVA ?? 0;
+    final judged = phasePeak ?? peak;
+    final sure = judged > 0 && old > judged ? old : judged;
+    final sizing = phasePeak != null ? sure * 3 : sure;
     bool often(int band, Set<PeakRate> rates) =>
         rates.contains(summary.rates[band]);
+    final frequent = tightOften(summary);
+    const weekly = {PeakRate.daily, PeakRate.weekly};
+    final pending =
+        summary.linky &&
+        (summary.judgedDays ?? 0) < 7 &&
+        weekly.contains(summary.ratesAll[90]);
     final tight =
-        often(90, {PeakRate.daily, PeakRate.weekly}) ||
-        often(100, {PeakRate.daily, PeakRate.weekly, PeakRate.monthly});
+        !pending &&
+        (frequent ||
+            often(100, {PeakRate.daily, PeakRate.weekly, PeakRate.monthly}));
     int? suggested;
     final rarelyHigh =
-        !often(80, {PeakRate.daily, PeakRate.weekly, PeakRate.monthly});
+        !often(80, {PeakRate.daily, PeakRate.weekly, PeakRate.monthly}) &&
+        !weekly.contains(summary.ratesAll[90]);
     if (!tight &&
+        !pending &&
         rarelyHigh &&
         sizing > 0 &&
         summary.observedDays >= SubscriptionCheck.minDays) {
@@ -533,6 +593,11 @@ class EnergyAdvice {
       days: summary.observedDays,
       suggestedKVA: suggested,
       tight: tight,
+      tightOften: frequent,
+      phasePeaks: summary.phasePeaks,
+      cutVA: summary.linky ? summary.cutVA : null,
+      oldPeakVA: summary.oldPeakVA,
+      pending: pending,
       phasePeakVA: phasePeak,
       phaseLimitVA: phasePeak == null ? null : summary.phaseLimitVA,
       days30Over80: summary.days30Over80,
@@ -602,7 +667,7 @@ class EnergyAdvice {
       return EnergyAlert(
         AdviceLevel.warning,
         'Hier, +${change.round()} % par rapport à d\'habitude',
-        'Un appareil inhabituel, du chauffage en plus ? Regarde le graphe '
+        'Un appareil inhabituel, du chauffage en plus ? Regardez le graphe '
             'heure par heure pour trouver le moment.',
       );
     }
@@ -610,7 +675,7 @@ class EnergyAdvice {
       return EnergyAlert(
         AdviceLevel.info,
         'Bravo : hier, ${(-change).round()} % de moins que d\'habitude',
-        'Continue comme ça : chaque jour comme celui-là allège la facture.',
+        'Continuez comme ça : chaque jour comme celui-là allège la facture.',
       );
     }
     return null;
@@ -655,8 +720,8 @@ class EnergyAdvice {
       alerts.add(
         EnergyAlert(
           AdviceLevel.danger,
-          'Tu approches de ta puissance maximale',
-          'Le disjoncteur risque de sauter : éteins un gros appareil (four, '
+          'Vous approchez de votre puissance maximale',
+          'Le disjoncteur risque de sauter : éteignez un gros appareil (four, '
               'radiateur, plaque) avant d\'en allumer un autre.',
         ),
       );
@@ -675,7 +740,7 @@ class EnergyAdvice {
             AdviceLevel.danger,
             "Fuite d'eau possible",
             'Cette nuit, entre minuit et 5 h, ${night.round()} litres ont coulé '
-                'alors que personne ne devrait en utiliser. Vérifie les '
+                'alors que personne ne devrait en utiliser. Vérifiez les '
                 'robinets, la chasse d\'eau et le chauffe-eau.',
           ),
         );
@@ -688,7 +753,7 @@ class EnergyAdvice {
             AdviceLevel.danger,
             "Fuite d'eau possible",
             "L'eau coule sans s'arrêter depuis $hours heures, même la nuit. "
-                'Vérifie les robinets, la chasse d\'eau et le chauffe-eau.',
+                'Vérifiez les robinets, la chasse d\'eau et le chauffe-eau.',
           ),
         );
       }
@@ -700,7 +765,7 @@ class EnergyAdvice {
           const EnergyAlert(
             AdviceLevel.warning,
             'Demain, jour rouge',
-            "L'électricité sera très chère de 6 h à 22 h. Ce soir, programme "
+            "L'électricité sera très chère de 6 h à 22 h. Ce soir, programmez "
                 'le chauffe-eau et les machines en heures creuses.',
           ),
         );
@@ -709,7 +774,7 @@ class EnergyAdvice {
           const EnergyAlert(
             AdviceLevel.info,
             'Demain, jour blanc',
-            "L'électricité sera un peu plus chère de 6 h à 22 h : garde les "
+            "L'électricité sera un peu plus chère de 6 h à 22 h : gardez les "
                 'machines pour les heures creuses.',
           ),
         );

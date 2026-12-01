@@ -14,6 +14,7 @@ import '../services/session_pool.dart';
 import 'package:home_widget/home_widget.dart';
 import 'package:app_links/app_links.dart';
 import '../services/box_client.dart' show redactEntry;
+import '../services/box_rename.dart';
 import '../main.dart' show TVDetector, boxListChanged;
 import 'send_to_tv.dart';
 import 'display_mode_screen.dart';
@@ -1160,6 +1161,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
                     saved.add(newEntry);
                     await prefs.setStringList('saved_devices', saved);
+                    await BoxRename.move(name, newName);
     boxListChanged();
 
                     print("✅ Sauvegardé: ${saved.length} box");

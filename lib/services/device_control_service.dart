@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'box_client.dart';
+import 'device_cards.dart';
 
 /// Une grandeur affichable d'un appareil, telle que le gabarit la décrit.
 ///
@@ -29,7 +30,14 @@ class DeviceReading {
   /// lit comme un simple nombre.
   final String? gaugeKind;
 
+  /// Nom et valeur en clair, pour les appareils IP dont le gabarit code des
+  /// états en nombres ; `null` pour une mesure ordinaire.
+  final String? label;
+  final String? text;
+
   const DeviceReading({
+    this.label,
+    this.text,
     required this.name,
     required this.cluster,
     required this.attribute,
@@ -114,7 +122,16 @@ class DeviceSnapshot {
   final List<DeviceAction> actions;
   final DateTime timestamp;
 
+  /// Appareil du réseau local ou service Internet (météo, EcoWatt, borne…),
+  /// que l'application montre sans le commander.
+  final bool ip;
+
+  /// Faux si la box ne le joint plus.
+  final bool online;
+
   const DeviceSnapshot({
+    this.ip = false,
+    this.online = true,
     required this.boxName,
     required this.ieee,
     required this.label,
@@ -236,7 +253,10 @@ class DeviceControlService {
 
         final templates = await _templatesFor(route, devices);
         BoxClient.remember(box, candidate);
-        return parseDevices(box.name, devices, templates);
+        return await _withCards(
+          route,
+          parseDevices(box.name, devices, templates),
+        );
       } catch (e) {
         print('[DEVICES] ${route.baseUrl} échec: $e');
         BoxClient.dropSession(route);
@@ -245,6 +265,75 @@ class DeviceControlService {
 
     print('[DEVICES] Aucune URL joignable pour ${box.name}');
     return const [];
+  }
+
+  /// Quand une box a dit ne pas avoir les fiches (avant la v3.0).
+  static final Map<String, DateTime> _noCardsAt = {};
+
+  /// Les dernières fiches reçues, par box : le serveur de la box a peu de
+  /// sockets, et une requête refusée ne doit pas effacer les valeurs.
+  static final Map<String, (DateTime, Map<String, DeviceCard>)> _cards = {};
+  static const _cardsLifetime = Duration(minutes: 15);
+
+  /// Les fiches à afficher : celles de la réponse, sinon les dernières
+  /// connues si elles ne sont pas trop vieilles. [absent] dit que la box n'a
+  /// sans doute pas la route — jamais si elle l'a déjà servie.
+  @visibleForTesting
+  static ({Map<String, DeviceCard>? cards, bool absent}) chooseCards({
+    required Map<String, DeviceCard>? fresh,
+    required bool answered,
+    required (DateTime, Map<String, DeviceCard>)? known,
+    required DateTime now,
+  }) {
+    if (fresh != null) return (cards: fresh, absent: false);
+    if (known == null) return (cards: null, absent: answered);
+    final recent = now.difference(known.$1) < _cardsLifetime;
+    return (cards: recent ? known.$2 : null, absent: false);
+  }
+
+  /// Complète par les fiches de la box les appareils restés sans mesure :
+  /// appareils IP, ou gabarit illisible sans le mode développeur.
+  static Future<List<DeviceSnapshot>> _withCards(
+    BoxRoute route,
+    List<DeviceSnapshot> devices,
+  ) async {
+    if (devices.every((d) => d.readings.any((r) => r.value != null))) {
+      return devices;
+    }
+    final key = route.device.key;
+    final absent = _noCardsAt[key];
+    if (absent != null &&
+        DateTime.now().difference(absent) < const Duration(hours: 1)) {
+      return devices;
+    }
+    Map<String, DeviceCard>? fresh;
+    var answered = false;
+    try {
+      final body = await BoxClient.get(route, '/api/zigbee/cards');
+      answered = true;
+      fresh = body == null ? null : DeviceCard.parse(body);
+    } catch (e) {
+      // Un délai dépassé ne prouve pas que la box n'a pas cette route.
+      print('[DEVICES] Fiches indisponibles: ${e.runtimeType}');
+    }
+    final now = DateTime.now();
+    final choice = chooseCards(
+      fresh: fresh,
+      answered: answered,
+      known: _cards[key],
+      now: now,
+    );
+    if (fresh != null) {
+      _cards[key] = (now, fresh);
+      _noCardsAt.remove(key);
+    }
+    if (choice.absent) _noCardsAt[key] = now;
+    final cards = choice.cards;
+    if (cards == null) return devices;
+    return [
+      for (final d in devices)
+        DeviceCard.complete(d, cards[d.ieee.toUpperCase()]),
+    ];
   }
 
   /// Envoie une action et rend `true` si la box l'a acceptée.

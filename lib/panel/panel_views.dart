@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../screens/home_screen.dart' show resolveMdnsIP;
 import '../services/action_group_service.dart';
 import '../services/box_client.dart';
+import '../services/device_cards.dart';
 import '../services/device_control_service.dart';
 import '../services/energy_advice.dart';
 import '../services/energy_detail_service.dart';
@@ -43,11 +44,19 @@ class PanelEnergyView extends StatelessWidget {
   /// Nom de la box affichée, qui porte son objectif du mois.
   final String box;
 
+  /// La box elle-même, pour ouvrir son historique.
+  final BoxDevice? device;
+
+  /// EcoWatt et météo, d'après les appareils IP de la box.
+  final HomeSignals signals;
+
   const PanelEnergyView({
     super.key,
     required this.snapshot,
     required this.box,
     this.extras,
+    this.device,
+    this.signals = const HomeSignals(),
   });
 
   @override
@@ -348,9 +357,19 @@ class PanelEnergyView extends StatelessWidget {
   List<Widget> _advice({required bool compact}) {
     final alerts = EnergyAdvice.alerts(snapshot, extras);
     final weather = EnergyAdvice.weather(snapshot, extras);
-    if (weather == null && alerts.isEmpty) return const [];
+    if (weather == null &&
+        alerts.isEmpty &&
+        !signals.hasEco &&
+        !signals.hasWeather) {
+      return const [];
+    }
     return [
-      PanelStatusStrip(weather: weather, alerts: alerts, compact: compact),
+      PanelStatusStrip(
+        weather: weather,
+        alerts: alerts,
+        signals: signals,
+        compact: compact,
+      ),
       const SizedBox(height: 8),
     ];
   }
@@ -396,7 +415,13 @@ class PanelEnergyView extends StatelessWidget {
     builder:
         (context) => GestureDetector(
           behavior: HitTestBehavior.opaque,
-          onTap: () => PanelChartDetail.open(context, snapshot, extras),
+          onTap:
+              () => PanelChartDetail.open(
+                context,
+                snapshot,
+                extras,
+                device: device,
+              ),
           child: Stack(
             fit: StackFit.expand,
             children: [
@@ -485,6 +510,7 @@ class PanelEnergyView extends StatelessWidget {
                         subMeterColors: extras?.subMeterColors ?? const {},
                         legendSize: 12,
                         budgetWh: EnergyAdvice.hourlyBudgetWh(s, extras),
+                        temperatures: extras?.temperatures ?? const [],
                       ),
             ),
           ],
@@ -567,6 +593,7 @@ class PanelEnergyView extends StatelessWidget {
                       subMeterColors: extras?.subMeterColors ?? const {},
                       legendSize: 12,
                       budgetWh: EnergyAdvice.hourlyBudgetWh(snapshot, extras),
+                      temperatures: extras?.temperatures ?? const [],
                     ),
           ),
         ],
@@ -598,10 +625,12 @@ class PanelEnergyView extends StatelessWidget {
 class PanelStatusStrip extends StatefulWidget {
   final ElectricityWeather? weather;
   final List<EnergyAlert> alerts;
+  final HomeSignals signals;
   final bool compact;
 
   const PanelStatusStrip({
     super.key,
+    this.signals = const HomeSignals(),
     required this.weather,
     required this.alerts,
     this.compact = false,
@@ -612,7 +641,8 @@ class PanelStatusStrip extends StatefulWidget {
 }
 
 class _PanelStatusStripState extends State<PanelStatusStrip> {
-  /// -1 : le tarif ; 0 et plus : une alerte ; null : tout replié.
+  /// -1 : le tarif ; -2 : EcoWatt ; -3 : la météo ; 0 et plus : une alerte ;
+  /// null : tout replié.
   int? _open;
   Timer? _fold;
 
@@ -670,6 +700,7 @@ class _PanelStatusStripState extends State<PanelStatusStrip> {
   @override
   Widget build(BuildContext context) {
     final weather = widget.weather;
+    final signals = widget.signals;
     final open = _open;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -687,6 +718,23 @@ class _PanelStatusStripState extends State<PanelStatusStrip> {
                     onTap: () => _toggle(-1),
                   ),
                 ),
+              if (signals.hasWeather) ...[
+                const SizedBox(width: 8),
+                _TemperatureChip(
+                  degrees: signals.outdoor!,
+                  selected: open == -3,
+                  onTap: () => _toggle(-3),
+                ),
+              ],
+              if (signals.hasEco) ...[
+                const SizedBox(width: 8),
+                _AlertChip(
+                  color: ecoWattColor(signals.eco),
+                  icon: Icons.eco_outlined,
+                  selected: open == -2,
+                  onTap: () => _toggle(-2),
+                ),
+              ],
               for (final (i, alert) in widget.alerts.take(3).indexed) ...[
                 const SizedBox(width: 8),
                 _AlertChip(
@@ -713,9 +761,15 @@ class _PanelStatusStripState extends State<PanelStatusStrip> {
                     child: GestureDetector(
                       onTap: () => _toggle(open),
                       child:
-                          open == -1 && weather != null
-                              ? PanelWeatherBanner(weather: weather)
-                              : PanelAlertCard(alert: widget.alerts[open]),
+                          switch (open) {
+                            -1 when weather != null => PanelWeatherBanner(
+                              weather: weather,
+                            ),
+                            -2 => PanelEcoWattCard(signals: signals),
+                            -3 => PanelMeteoCard(signals: signals),
+                            >= 0 => PanelAlertCard(alert: widget.alerts[open]),
+                            _ => const SizedBox.shrink(),
+                          },
                     ),
                   ),
         ),
@@ -805,6 +859,138 @@ class _WeatherChip extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// La couleur du signal EcoWatt.
+Color ecoWattColor(int signal) => switch (signal) {
+  2 => TvColors.warn,
+  3 => TvColors.bad,
+  _ => TvColors.ok,
+};
+
+/// La température dehors, en pastille.
+class _TemperatureChip extends StatelessWidget {
+  final double degrees;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const _TemperatureChip({
+    required this.degrees,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: TvColors.panel,
+      shape: StadiumBorder(
+        side: BorderSide(
+          color: selected ? TvColors.focus : TvColors.panelHigh,
+          width: 1.5,
+        ),
+      ),
+      child: InkWell(
+        customBorder: const StadiumBorder(),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          child: Center(
+            child: Text(
+              '${tvNumber(degrees.round())}°',
+              style: const TextStyle(
+                fontSize: 17,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Un bandeau déplié : une icône, un titre, une phrase.
+Widget _signalCard(Color color, IconData icon, String title, String text) =>
+    Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Color.alphaBlend(color.withValues(alpha: 0.18), TvColors.panel),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: color, width: 1.5),
+      ),
+      child: Row(
+        children: [
+          Icon(icon, color: color, size: 28),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(text, style: const TextStyle(fontSize: 13.5, height: 1.3)),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+
+/// Le signal EcoWatt : la tension sur le réseau électrique.
+class PanelEcoWattCard extends StatelessWidget {
+  final HomeSignals signals;
+
+  const PanelEcoWattCard({super.key, required this.signals});
+
+  @override
+  Widget build(BuildContext context) {
+    final advice = switch (signals.eco) {
+      2 => 'Le réseau est tendu : décalez les gros appareils si vous pouvez.',
+      3 =>
+        'Le réseau est très tendu, des coupures sont possibles : réduisez votre '
+            'consommation au maximum.',
+      _ => 'Pas de tension sur le réseau électrique.',
+    };
+    final tomorrow = signals.ecoTomorrow;
+    return _signalCard(
+      ecoWattColor(signals.eco),
+      Icons.eco_outlined,
+      'EcoWatt : ${DeviceCard.ecoWatt(signals.eco).toLowerCase()}',
+      '$advice${tomorrow == null ? '' : ' Demain : ${DeviceCard.ecoWatt(tomorrow).toLowerCase()}.'}',
+    );
+  }
+}
+
+/// La météo de la box : dehors maintenant, et demain.
+class PanelMeteoCard extends StatelessWidget {
+  final HomeSignals signals;
+
+  const PanelMeteoCard({super.key, required this.signals});
+
+  @override
+  Widget build(BuildContext context) {
+    String degrees(double d) => '${tvNumber(d.round())} °C';
+    final s = signals;
+    final lines = [
+      if (s.maxToday case final max?) 'Jusqu\'à ${degrees(max)} aujourd\'hui.',
+      if (s.minTomorrow != null && s.maxTomorrow != null)
+        'Demain, de ${degrees(s.minTomorrow!)} à ${degrees(s.maxTomorrow!)}'
+            '${s.rainTomorrow == null ? '' : s.rainTomorrow! < 0.5 ? ', sans pluie' : ', ${tvNumber(s.rainTomorrow!.round())} mm de pluie'}.',
+    ];
+    return _signalCard(
+      TvColors.focus,
+      Icons.thermostat,
+      'Dehors : ${tvNumber(s.outdoor ?? 0, decimals: 1)} °C',
+      lines.join(' '),
     );
   }
 }
@@ -1213,6 +1399,67 @@ class _PanelDevicesViewState extends State<PanelDevicesView> {
     );
   }
 
+  /// Toutes les mesures d'un appareil IP, en lecture seule.
+  Future<void> _openReadings(DeviceSnapshot device) {
+    return showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: TvColors.panel,
+      isScrollControlled: true,
+      builder:
+          (context) => SafeArea(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.sizeOf(context).height * 0.75,
+              ),
+              child: ListView(
+                shrinkWrap: true,
+                padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+                children: [
+                  Text(
+                    device.label,
+                    style: const TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  if (!device.online)
+                    const Text(
+                      'Injoignable : dernières valeurs connues.',
+                      style: TextStyle(color: TvColors.warn),
+                    ),
+                  const SizedBox(height: 8),
+                  for (final r in tvShownReadings(device))
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 5),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              tvReadingName(r),
+                              style: const TextStyle(
+                                fontSize: 15,
+                                color: TvColors.muted,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Text(
+                            tvReadingValue(r),
+                            style: const TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final devices = _shown;
@@ -1227,7 +1474,12 @@ class _PanelDevicesViewState extends State<PanelDevicesView> {
       itemBuilder: (context, i) {
         final device = devices[i];
         return PanelTap(
-          onTap: device.actions.isEmpty ? null : () => _openActions(device),
+          onTap:
+              device.ip
+                  ? () => _openReadings(device)
+                  : (device.actions.isEmpty
+                      ? null
+                      : () => _openActions(device)),
           child: _DeviceTile(device: device, status: _status[device.key]),
         );
       },
@@ -1248,8 +1500,11 @@ class _DeviceTile extends StatelessWidget {
     final isPosition = primary?.name == 'current_position';
     // En second, seulement une grandeur qui parle : les gabarits exposent
     // aussi des réglages du module (« Window covering type »).
+    final rest = readings.skip(1);
+    // Une puissance ou une autre mesure d'un appareil IP se comprend aussi.
     final secondary =
-        readings.skip(1).where((r) => _plain.contains(r.name)).firstOrNull;
+        rest.where((r) => device.ip && r.unit == 'W').firstOrNull ??
+        rest.where((r) => device.ip || _plain.contains(r.name)).firstOrNull;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1266,10 +1521,10 @@ class _DeviceTile extends StatelessWidget {
           alignment: Alignment.centerLeft,
           child: Text(
             primary == null
-                ? 'Pas de mesure'
-                : tvSelfExplanatory.contains(primary.name)
+                ? (device.online ? 'Pas de mesure' : 'Injoignable')
+                : tvSpeaksForItself(primary)
                 ? tvReadingValue(primary)
-                : '${tvReadingLabel(primary.name)} ${tvReadingValue(primary)}',
+                : '${tvReadingName(primary)} ${tvReadingValue(primary)}',
             style: TextStyle(
               fontSize: primary == null ? 14 : 21,
               fontWeight: FontWeight.w700,
@@ -1292,9 +1547,11 @@ class _DeviceTile extends StatelessWidget {
         const Spacer(),
         Text(
           status ??
-              (secondary == null
+              (!device.online && device.ip && primary != null
+                  ? 'Injoignable'
+                  : secondary == null
                   ? ''
-                  : '${tvReadingLabel(secondary.name)} ${tvReadingValue(secondary)}'),
+                  : '${tvReadingName(secondary)} ${tvReadingValue(secondary)}'),
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: TextStyle(

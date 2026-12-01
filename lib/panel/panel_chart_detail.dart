@@ -1,11 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../services/box_client.dart';
 import '../services/energy_advice.dart';
 import '../services/energy_detail_service.dart';
+import '../services/energy_history_api.dart';
 import '../services/widget_data_service.dart';
 import '../tv/tv_tabs.dart';
 import '../tv/tv_theme.dart';
+import 'panel_history.dart';
 
 /// Comment passer d'une heure à l'autre : au doigt, ou aux flèches de la
 /// télécommande sur une TV.
@@ -13,7 +16,7 @@ Widget _hint(bool remote) => Text(
   remote
       ? 'Flèches gauche et droite pour voir une autre heure, Retour pour '
           'fermer.'
-      : 'Touche une barre, ou glisse le doigt, pour voir une autre heure.',
+      : 'Touchez une barre, ou glissez le doigt, pour voir une autre heure.',
   style: const TextStyle(fontSize: 12, color: TvColors.muted),
 );
 
@@ -28,10 +31,14 @@ class PanelChartDetail extends StatefulWidget {
   /// Ouverte depuis la TV : on la parcourt à la télécommande.
   final bool remote;
 
+  /// La box, pour ouvrir son historique ; `null` si elle n'en a pas.
+  final BoxDevice? device;
+
   const PanelChartDetail({
     super.key,
     required this.snapshot,
     this.extras,
+    this.device,
     this.remote = false,
   });
 
@@ -41,6 +48,7 @@ class PanelChartDetail extends StatefulWidget {
     LinkySnapshot snapshot,
     EnergyExtras? extras, {
     bool remote = false,
+    BoxDevice? device,
   }) {
     if (snapshot.hourly.isEmpty) return Future.value();
     return Navigator.of(context).push(
@@ -51,6 +59,7 @@ class PanelChartDetail extends StatefulWidget {
               snapshot: snapshot,
               extras: extras,
               remote: remote,
+              device: device,
             ),
       ),
     );
@@ -87,8 +96,10 @@ class _PanelChartDetailState extends State<PanelChartDetail> {
       selected: _selected,
       onSelect: (i) => setState(() => _selected = i),
       hourMarks: 7,
+      temperatures: widget.extras?.temperatures ?? const [],
     );
     final detail = _HourDetail(
+      temperatures: widget.extras?.temperatures ?? const [],
       hours: _hours,
       index: _selected,
       contract: s.contract,
@@ -198,11 +209,17 @@ class _PanelChartDetailState extends State<PanelChartDetail> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text(
-                'Ta consommation, heure par heure',
+              Text(
+                // Avec le bouton d'historique, il reste moins de place.
+                widget.device != null && widget.extras?.advice != null
+                    ? 'Heure par heure'
+                    : 'Votre consommation, heure par heure',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+                style: const TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w800,
+                ),
               ),
               Text(
                 '24 dernières heures${parts.isEmpty ? '' : ' · ${parts.join(' · ')}'}',
@@ -213,6 +230,14 @@ class _PanelChartDetailState extends State<PanelChartDetail> {
             ],
           ),
         ),
+        // L'archive est venue avec les conseils de la box (v3.3).
+        if (widget.device case final device?
+            when widget.extras?.advice != null && !widget.remote)
+          TextButton.icon(
+            icon: const Icon(Icons.history),
+            label: const Text('Historique'),
+            onPressed: () => PanelHistoryScreen.open(context, device),
+          ),
       ],
     );
   }
@@ -236,8 +261,10 @@ class _HourDetail extends StatelessWidget {
   final Map<String, int> subMeterColors;
   final double? budgetWh;
   final bool remote;
+  final List<HourlyTemperature> temperatures;
 
   const _HourDetail({
+    this.temperatures = const [],
     required this.hours,
     required this.index,
     required this.contract,
@@ -297,21 +324,21 @@ class _HourDetail extends StatelessWidget {
         notes.add((
           Icons.trending_up,
           TvColors.warn,
-          '${change.round()} % de plus que ton heure moyenne '
+          '${change.round()} % de plus que votre heure moyenne '
               '(${_kwh(usual.round())}).',
         ));
       } else if (change <= -15) {
         notes.add((
           Icons.trending_down,
           TvColors.ok,
-          '${(-change).round()} % de moins que ton heure moyenne '
+          '${(-change).round()} % de moins que votre heure moyenne '
               '(${_kwh(usual.round())}).',
         ));
       } else {
         notes.add((
           Icons.trending_flat,
           TvColors.muted,
-          'Proche de ton heure moyenne (${_kwh(usual.round())}).',
+          'Proche de votre heure moyenne (${_kwh(usual.round())}).',
         ));
       }
     }
@@ -319,7 +346,7 @@ class _HourDetail extends StatelessWidget {
       notes.add((
         Icons.power_outlined,
         TvColors.focus,
-        'Ton heure la plus calme : c\'est ce que ta maison consomme même '
+        'Votre heure la plus calme : c\'est ce que votre maison consomme même '
             'quand rien ne semble allumé.',
       ));
     }
@@ -329,13 +356,13 @@ class _HourDetail extends StatelessWidget {
             ? (
               Icons.savings_outlined,
               TvColors.warn,
-              'Au-dessus de ton budget, qui permet ${_kwh(budget.round())} '
+              'Au-dessus de votre budget, qui permet ${_kwh(budget.round())} '
                   'par heure en moyenne.',
             )
             : (
               Icons.savings_outlined,
               TvColors.ok,
-              'Dans ton budget de ${_kwh(budget.round())} par heure.',
+              'Dans votre budget de ${_kwh(budget.round())} par heure.',
             ),
       );
     }
@@ -376,6 +403,34 @@ class _HourDetail extends StatelessWidget {
               'Injecté sur le réseau : ${_kwh(s.productionWh)}'
               '${s.revenueEur > 0 ? ' · +${tvNumber(s.revenueEur, decimals: 2)} €' : ''}',
               style: const TextStyle(fontSize: 14, color: TvColors.solar),
+            ),
+          ),
+        if (temperatures.any((t) => t.byHour[s.hour] != null))
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Wrap(
+              spacing: 16,
+              runSpacing: 2,
+              children: [
+                for (final (k, t) in temperatures.indexed)
+                  if (t.byHour[s.hour] case final degrees?)
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.thermostat,
+                          size: 16,
+                          color: tvTemperatureColor(k),
+                        ),
+                        Flexible(
+                          child: Text(
+                            '${t.name} ${tvNumber(degrees, decimals: 1)} °C',
+                            style: const TextStyle(fontSize: 14),
+                          ),
+                        ),
+                      ],
+                    ),
+              ],
             ),
           ),
         if (parts.length > 1) ...[
@@ -639,8 +694,8 @@ class _PanelUtilityDetailState extends State<PanelUtilityDetail> {
                         children: [
                           Text(
                             _gas
-                                ? 'Ton gaz, heure par heure'
-                                : 'Ton eau, heure par heure',
+                                ? 'Votre gaz, heure par heure'
+                                : 'Votre eau, heure par heure',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
@@ -756,20 +811,20 @@ class _PanelUtilityDetailState extends State<PanelUtilityDetail> {
             ? (
               Icons.trending_up,
               TvColors.warn,
-              '${change.round()} % de plus que ton heure moyenne '
+              '${change.round()} % de plus que votre heure moyenne '
                   '(${tile.amount(usual)}).',
             )
             : change <= -15
             ? (
               Icons.trending_down,
               TvColors.ok,
-              '${(-change).round()} % de moins que ton heure moyenne '
+              '${(-change).round()} % de moins que votre heure moyenne '
                   '(${tile.amount(usual)}).',
             )
             : (
               Icons.trending_flat,
               TvColors.muted,
-              'Proche de ton heure moyenne (${tile.amount(usual)}).',
+              'Proche de votre heure moyenne (${tile.amount(usual)}).',
             ),
       );
     }
@@ -863,7 +918,7 @@ class _PanelUtilityDetailState extends State<PanelUtilityDetail> {
                   const Expanded(
                     child: Text(
                       'L\'eau n\'a pas cessé de couler une seule heure. Si '
-                      'personne n\'en utilise la nuit, vérifie la chasse '
+                      'personne n\'en utilise la nuit, vérifiez la chasse '
                       'd\'eau et les robinets : une petite fuite coûte cher '
                       'sur l\'année.',
                       style: TextStyle(fontSize: 13.5, height: 1.3),

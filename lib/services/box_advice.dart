@@ -20,9 +20,15 @@ class BoxAdvice {
   /// lancements et la compléter par la météo seule.
   final Map<String, dynamic> raw;
 
-  /// Quand l'application l'a reçue : le risque de coupure n'a de sens que
-  /// frais.
+  /// Quand l'application l'a reçue.
   final DateTime receivedAt;
+
+  /// Quand le risque de coupure a été reçu : il n'a de sens que frais.
+  final DateTime riskAt;
+
+  /// La box le redonne-t-elle avec la météo, à chaque relevé (v3.4) ? Elle
+  /// en est alors la seule source.
+  final bool liveRisk;
 
   final ElectricityWeather? weather;
 
@@ -44,6 +50,8 @@ class BoxAdvice {
   const BoxAdvice._({
     required this.raw,
     required this.receivedAt,
+    required this.riskAt,
+    this.liveRisk = false,
     this.weather,
     this.costPerHour,
     this.cutRisk,
@@ -71,25 +79,40 @@ class BoxAdvice {
     );
   }
 
-  /// La même chose, avec la météo et le coût de l'instant relus par
-  /// `?part=weather` ; le reste ne change pas.
+  /// La même chose, avec la météo, le coût de l'instant et, depuis la v3.4,
+  /// le risque de coupure relus par `?part=weather` ; le reste ne change pas.
   BoxAdvice withWeather(String body) {
     final part = parse(body);
     if (part == null) return this;
+    final live = part.cutRisk != null;
     final merged =
         Map<String, dynamic>.from(raw)
           ..remove('weather')
           ..remove('costPerHour')
           ..addAll({
-            for (final key in const ['weather', 'costPerHour'])
+            for (final key in const ['weather', 'costPerHour', 'cutRisk'])
               if (part.raw[key] != null) key: part.raw[key],
           });
-    return fromMap(merged, receivedAt);
+    return fromMap(
+      merged,
+      receivedAt,
+      riskAt: live ? part.receivedAt : riskAt,
+      liveRisk: live,
+    );
   }
+
+  /// Une nouvelle réponse complète de la même box : elle ne dit pas d'où
+  /// viendra le prochain risque de coupure, la précédente si.
+  BoxAdvice following(BoxAdvice? previous) =>
+      previous?.liveRisk == true
+          ? fromMap(raw, receivedAt, liveRisk: true)
+          : this;
 
   Map<String, dynamic> toJson() => {
     'raw': raw,
     'receivedAt': receivedAt.millisecondsSinceEpoch,
+    'riskAt': riskAt.millisecondsSinceEpoch,
+    if (liveRisk) 'liveRisk': true,
   };
 
   static BoxAdvice? fromJson(Map<String, dynamic> json) {
@@ -99,15 +122,27 @@ class BoxAdvice {
     return fromMap(
       Map<String, dynamic>.from(raw),
       DateTime.fromMillisecondsSinceEpoch(at),
+      riskAt: switch (json['riskAt']) {
+        final int ms => DateTime.fromMillisecondsSinceEpoch(ms),
+        _ => null,
+      },
+      liveRisk: json['liveRisk'] == true,
     );
   }
 
-  static BoxAdvice fromMap(Map<String, dynamic> raw, DateTime receivedAt) {
+  static BoxAdvice fromMap(
+    Map<String, dynamic> raw,
+    DateTime receivedAt, {
+    DateTime? riskAt,
+    bool liveRisk = false,
+  }) {
     Map? section(String key) => raw[key] is Map ? raw[key] as Map : null;
     final month = section('month');
     return BoxAdvice._(
       raw: raw,
       receivedAt: receivedAt,
+      riskAt: riskAt ?? receivedAt,
+      liveRisk: liveRisk,
       weather: _weather(section('weather')),
       costPerHour: _num(raw['costPerHour']),
       cutRisk: _cutRisk(section('cutRisk')),
@@ -185,6 +220,25 @@ class BoxAdvice {
       days: _int(s['days']) ?? 0,
       suggestedKVA: _int(s['suggestedKva']),
       tight: s['tight'] == true,
+      cutVA: _int(s['cutVA']),
+      instantVA: _int(s['instantVA']),
+      oldPeakVA: _int(s['oldPeakVA']),
+      pending: s['pending'] == true,
+      tightOften: s['tightOften'] is bool ? s['tightOften'] as bool : null,
+      phasePeaks: [
+        for (final p in s['phases'] is List ? s['phases'] as List : [])
+          if (p is Map)
+            if ((_int(p['phase']), _int(p['va'])) case (
+              final phase?,
+              final va?,
+            ))
+              (
+                phase: phase,
+                va: va,
+                when: _text(p['at']),
+                legacy: p['legacy'] == true,
+              ),
+      ],
       phasePeakVA: _int(s['phasePeakVA']),
       phaseLimitVA: _int(s['phaseLimitVA']),
       days30Over80: _int(s['days30Over80']),
@@ -193,7 +247,7 @@ class BoxAdvice {
         for (final m in s['months'] is List ? s['months'] as List : [])
           if (m is List && m.length >= 2)
             if ((_text(m[0]), _int(m[1])) case (final month?, final va?))
-              (month: month, va: va),
+              (month: month, va: va, old: m.length > 2 && m[2] == 1),
       ],
       text: _text(s['text']),
     );
@@ -208,6 +262,7 @@ class BoxAdvice {
       projected,
       euros: m['unit'] == 'EUR',
       budget: _num(m['budget']),
+      subscriptionMissing: m['subscriptionMissing'] == true,
       daily: [
         for (final d in m['daily'] is List ? m['daily'] as List : [])
           _num(d) ?? 0,
