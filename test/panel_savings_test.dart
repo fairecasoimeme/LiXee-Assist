@@ -143,7 +143,7 @@ void main() {
     expect(find.text('Phase 1 : 7,6 kVA · le 24/11/2026'), findsOneWidget);
     expect(find.text('Phase 2 : 3,1 kVA · le 20/11/2026'), findsOneWidget);
     expect(find.text('Phase 3 : 4,5 kVA · janv. 26'), findsOneWidget);
-    expect(find.text('max 6,0 kVA'), findsNWidgets(3));
+    expect(find.text('max 6 kVA'), findsNWidgets(3));
     expect(find.textContaining('Ta phase la plus chargée'), findsNothing);
     expect(find.textContaining('surestimé'), findsNothing);
     expect(tester.takeException(), isNull);
@@ -168,6 +168,67 @@ void main() {
       find.byType(PanelPeakMeter),
     );
     expect([for (final m in meters) m.uncertain], [true, false]);
+    expect(tester.takeException(), isNull);
+  });
+
+  EnergyExtras linky(String fields, {List<PhasePeak> peaks = const []}) =>
+      EnergyExtras(
+        power: PowerSummary(
+          subscribedVA: 18000,
+          threePhase: true,
+          phasePeaks: peaks,
+        ),
+      ).withAdvice(
+        BoxAdvice.parse(
+          '{"at":1,"alerts":[],"subscription":{"kva":9,"days":20,"tight":false,'
+          '"suggestedKva":null,"basis":"total","limitVA":9000,"cutVA":11700,'
+          '"text":"Ton abonnement est bien taillé.",$fields}}',
+        ),
+      );
+
+  testWidgets('abonnement jugé au sens du Linky', (tester) async {
+    await _pump(
+      tester,
+      linky(
+        '"peakVA":8400,"instantVA":14200,'
+        '"months":[["2026-10",8000],["2026-11",8400]]',
+      ),
+    );
+    expect(find.text('Ton pic : 8,4 kVA'), findsOneWidget);
+    expect(find.text('max 9, coupure 11,7 kVA'), findsOneWidget);
+    expect(find.textContaining('Pic instantané : 14,2 kVA'), findsOneWidget);
+    final meter = tester.widget<PanelPeakMeter>(find.byType(PanelPeakMeter));
+    expect(meter.cut, closeTo(1.3, 1e-9));
+    final bars = tester
+        .widgetList<PanelMiniBars>(find.byType(PanelMiniBars))
+        .singleWhere((b) => b.lineLabel == 'Abonnement');
+    expect(bars.marks.map((m) => m.$2), ['80 %', 'Coupure']);
+    expect(bars.marks.last.$1, closeTo(11700, 1e-6));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('juste après la mise à jour, aucun pic inventé', (tester) async {
+    await _pump(tester, linky('"peakVA":0,"months":[]'));
+    expect(find.byType(PanelPeakMeter), findsNothing);
+    expect(find.text('Ton abonnement est bien taillé.'), findsOneWidget);
+  });
+
+  testWidgets('triphasé : un bilan d\'avant le filtre n\'est pas repris', (
+    tester,
+  ) async {
+    await _pump(
+      tester,
+      linky(
+        '"peakVA":12000,"phasePeakVA":5100,"phaseLimitVA":6000,"months":[]',
+        peaks: const [
+          (phase: 1, va: 7600, when: '2026-11-24', legacy: false),
+          (phase: 2, va: 7000, when: '2026-11-24', legacy: false),
+        ],
+      ),
+    );
+    expect(find.textContaining('7,6'), findsNothing);
+    expect(find.text('Ta phase la plus chargée : 5,1 kVA'), findsOneWidget);
+    expect(find.text('max 6, coupure 7,8 kVA par phase'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

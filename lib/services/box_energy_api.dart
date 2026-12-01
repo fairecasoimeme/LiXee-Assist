@@ -266,11 +266,22 @@ class PowerSummary {
   final bool threePhase;
   final int? worstPhaseVa1m;
 
+  /// Les pics sont-ils ceux du filtre du Linky (`vaLinky`), sur lequel il
+  /// coupe, et non la moyenne sur une minute ? Ils remplacent alors, ici,
+  /// [worstVa1m], [worstPhaseVa1m] et [phasePeaks].
+  final bool linky;
+
+  /// Puissance au-delà de laquelle le Linky coupe si elle est tenue
+  /// plusieurs minutes : 1,3 fois l'abonnement.
+  final int? cutVA;
+
   /// Le pire de chaque phase, en triphasé.
   final List<PhasePeak> phasePeaks;
 
   const PowerSummary({
     this.phasePeaks = const [],
+    this.linky = false,
+    this.cutVA,
     required this.subscribedVA,
     this.worstVa1m,
     this.worstVa10m,
@@ -293,6 +304,8 @@ class PowerSummary {
     if (days30Over80 != null) 'days30Over80': days30Over80,
     if (threePhase) 'threePhase': true,
     if (worstPhaseVa1m != null) 'phaseVa1m': worstPhaseVa1m,
+    if (linky) 'linky': true,
+    if (cutVA != null) 'cutVA': cutVA,
     if (phasePeaks.isNotEmpty)
       'phasePeaks': [
         for (final p in phasePeaks)
@@ -313,6 +326,8 @@ class PowerSummary {
     days30Over80: json['days30Over80'] as int?,
     threePhase: json['threePhase'] == true,
     worstPhaseVa1m: json['phaseVa1m'] as int?,
+    linky: json['linky'] == true,
+    cutVA: json['cutVA'] as int?,
     phasePeaks: [
       for (final p in (json['phasePeaks'] as List? ?? const []))
         if (p is Map)
@@ -391,8 +406,12 @@ class PowerSummary {
       return best.values.toList()..sort((a, b) => a.phase.compareTo(b.phase));
     }
 
+    // Une box qui juge au sens du Linky ne se rabat jamais sur la minute :
+    // sans valeur encore, le pic est inconnu.
+    final linky = root['frequencyValue'] == 'vaLinky';
+    final judged = linky ? 'vaLinky' : 'va1m';
     final phasePeaks =
-        root['triphase'] == true ? worstPhases('va1m') : const <PhasePeak>[];
+        root['triphase'] == true ? worstPhases(judged) : const <PhasePeak>[];
 
     var observed = 0;
     int? days30Over80;
@@ -412,7 +431,9 @@ class PowerSummary {
 
     return PowerSummary(
       subscribedVA: subscribed,
-      worstVa1m: worst('va1m'),
+      linky: linky,
+      cutVA: _int(root['cutVA']),
+      worstVa1m: worst(judged),
       worstVa10m: worst('va10m'),
       observedDays: observed,
       rates: rates,

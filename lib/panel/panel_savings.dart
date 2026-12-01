@@ -483,15 +483,24 @@ class PanelSavingsView extends StatelessWidget {
     final limitVA =
         phase != null ? check.phaseLimitVA! : check.subscribedKVA * 1000;
     final peakVA = phase ?? check.peakVA;
+    // Jugé au sens du Linky : il coupe à 1,3 fois l'abonnement, tenu
+    // plusieurs minutes (sur chaque phase en triphasé).
+    final cutVA = switch (check.cutVA) {
+      final cut? => phase != null ? (limitVA * 1.3).round() : cut,
+      null => null,
+    };
+    final cutRatio = cutVA != null && limitVA > 0 ? cutVA / limitVA : null;
+    String limits(String unit) =>
+        '${tvNumber(limitVA / 1000, decimals: limitVA % 1000 == 0 ? 0 : 1)}'
+        '${cutVA == null ? '' : ', coupure ${tvNumber(cutVA / 1000, decimals: 1)}'}'
+        ' kVA$unit';
     final meter = PanelPeakMeter(
       ratio: limitVA > 0 ? peakVA / limitVA : 0,
+      cut: cutRatio,
       leftLabel:
           '${phase != null ? 'Ta phase la plus chargée' : 'Ton pic'} : '
           '${tvNumber(peakVA / 1000, decimals: 1)} kVA',
-      rightLabel:
-          phase != null
-              ? 'max ${tvNumber(limitVA / 1000, decimals: 1)} kVA par phase'
-              : 'max ${check.subscribedKVA} kVA',
+      rightLabel: 'max ${limits(phase != null ? ' par phase' : '')}',
     );
     // Triphasé : une barre par phase, quand la box donne le pic de chacune,
     // dans ses conseils (v3.4) ou dans son bilan de puissance.
@@ -500,23 +509,27 @@ class PanelSavingsView extends StatelessWidget {
             ? const <PhasePeak>[]
             : check.phasePeaks.isNotEmpty
             ? check.phasePeaks
-            : (extras?.power?.phasePeaks ?? const <PhasePeak>[]);
+            // Un bilan d'avant le filtre du Linky ne s'y compare pas.
+            : check.cutVA == null || (extras?.power?.linky ?? false)
+            ? (extras?.power?.phasePeaks ?? const <PhasePeak>[])
+            : const <PhasePeak>[];
     final legacy = phases.any((p) => p.legacy);
     final meters =
         phases.isEmpty
-            ? <Widget>[meter]
+            // Juste après la mise à jour de la box, aucun pic n'est connu.
+            ? <Widget>[if (peakVA > 0) meter]
             : [
               for (final (i, p) in phases.indexed) ...[
                 if (i > 0) const SizedBox(height: 8),
                 PanelPeakMeter(
                   ratio: limitVA > 0 ? p.va / limitVA : 0,
+                  cut: cutRatio,
                   uncertain: p.legacy,
                   leftLabel:
                       'Phase ${p.phase} : '
                       '${tvNumber(p.va / 1000, decimals: 1)} kVA'
                       '${_peakWhen(p.when)}${p.legacy ? ' *' : ''}',
-                  rightLabel:
-                      'max ${tvNumber(limitVA / 1000, decimals: 1)} kVA',
+                  rightLabel: 'max ${limits('')}',
                 ),
               ],
               if (legacy) ...[
@@ -540,8 +553,15 @@ class PanelSavingsView extends StatelessWidget {
               values: [for (final m in months) m.va.toDouble()],
               highlight: months.length - 1,
               line: check.limitVA!.toDouble(),
-              lineLabel: 'Ton abonnement',
-              lineColor: TvColors.bad,
+              lineLabel: cutVA == null ? 'Ton abonnement' : 'Abonnement',
+              lineColor: cutVA == null ? TvColors.bad : TvColors.warn,
+              height: cutVA == null ? 64 : 112,
+              marks: [
+                if (cutRatio != null) ...[
+                  (check.limitVA! * 0.8, '80 %', TvColors.muted),
+                  (check.limitVA! * cutRatio, 'Coupure', TvColors.bad),
+                ],
+              ],
               labels: [
                 _monthLabel(months.first.month),
                 _monthLabel(months.last.month),
@@ -549,7 +569,12 @@ class PanelSavingsView extends StatelessWidget {
             )
             : null;
     final daily =
-        monthly == null && phase == null && recent.length >= 5
+        // Les pics relevés par le kiosque sont instantanés : ils ne disent
+        // rien de l'abonnement au sens du Linky.
+        monthly == null &&
+                phase == null &&
+                check.cutVA == null &&
+                recent.length >= 5
             ? PanelMiniBars(
               values: [for (final d in recent) peaks[d]!.toDouble()],
               highlight: recent.length - 1,
@@ -576,7 +601,7 @@ class PanelSavingsView extends StatelessWidget {
       text =
           'Ton abonnement est juste : ta consommation '
           '${often90 ? 'frôle souvent' : 'a parfois atteint'} le '
-          'maximum ($measuredPeak sur une minute).$often Évite d\'allumer en même '
+          'maximum ($measuredPeak ${check.cutVA == null ? 'sur une minute' : 'tenus plusieurs minutes'}).$often Évite d\'allumer en même '
           'temps les gros appareils (four, plaques, radiateurs), ou active la '
           'protection anti-coupure.';
     } else if (check.suggestedKVA case final suggested?) {
@@ -638,6 +663,17 @@ class PanelSavingsView extends StatelessWidget {
             daily,
           ],
           _body(text),
+          // Une information seulement : un pic bref ne fait pas couper.
+          if (check.instantVA case final instant?
+              when check.cutVA != null && instant > check.peakVA)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text(
+                'Pic instantané : ${tvNumber(instant / 1000, decimals: 1)} kVA, '
+                'pour information. Ton Linky ne coupe pas sur un pic bref.',
+                style: const TextStyle(fontSize: 12.5, color: TvColors.muted),
+              ),
+            ),
         ],
       ),
     );

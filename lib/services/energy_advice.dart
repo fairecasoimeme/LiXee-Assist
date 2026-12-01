@@ -149,6 +149,14 @@ class SubscriptionCheck {
   /// Le pic de chaque phase, en triphasé.
   final List<PhasePeak> phasePeaks;
 
+  /// Puissance au-delà de laquelle le Linky coupe si elle est tenue
+  /// plusieurs minutes. Connue, elle dit que [peakVA] est le filtre du
+  /// Linky, et non la moyenne sur une minute.
+  final int? cutVA;
+
+  /// Le pic instantané, pour information : le Linky ne coupe pas dessus.
+  final int? instantVA;
+
   /// Le compteur publie-t-il son pic du jour ? Sinon, le pic n'est vu que
   /// lors des relevés du kiosque et peut être sous-estimé : aucun palier
   /// plus bas n'est alors conseillé, un disjoncteur qui saute coûtant
@@ -184,6 +192,8 @@ class SubscriptionCheck {
     this.tight = false,
     this.tightOften,
     this.phasePeaks = const [],
+    this.cutVA,
+    this.instantVA,
   });
 
   /// Jours d'observation avant de conseiller quoi que ce soit.
@@ -563,6 +573,7 @@ class EnergyAdvice {
       tight: tight,
       tightOften: frequent,
       phasePeaks: summary.phasePeaks,
+      cutVA: summary.linky ? summary.cutVA : null,
       phasePeakVA: phasePeak,
       phaseLimitVA: phasePeak == null ? null : summary.phaseLimitVA,
       days30Over80: summary.days30Over80,

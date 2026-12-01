@@ -220,6 +220,8 @@ class BoxAdvice {
       days: _int(s['days']) ?? 0,
       suggestedKVA: _int(s['suggestedKva']),
       tight: s['tight'] == true,
+      cutVA: _int(s['cutVA']),
+      instantVA: _int(s['instantVA']),
       tightOften: s['tightOften'] is bool ? s['tightOften'] as bool : null,
       phasePeaks: [
         for (final p in s['phases'] is List ? s['phases'] as List : [])

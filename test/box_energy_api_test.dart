@@ -201,6 +201,60 @@ void main() {
       expect(check(PeakRate.rare, PeakRate.rare).tight, isFalse);
     });
 
+    group('filtre du Linky', () {
+      const body =
+          '{"subscribedVA":9000,"cutVA":11700,"frequencyValue":"vaLinky",'
+          '"worst":{"va1m":{"va":12639,"date":"2026-10-12"},'
+          '"vaLinky":{"va":8400,"date":"2026-11-03","source":"box"}},'
+          '"frequency":{"90":{"observedDays":12,"rate":"rare"}},'
+          '"months":[{"month":"2026-10","va1m":12639,"vaLinky":null},'
+          '{"month":"2026-11","va1m":11933,"vaLinky":8600}]}';
+
+      test('le pic est celui du filtre, pas de la minute', () {
+        final p = PowerSummary.parse(body)!;
+        expect(p.linky, isTrue);
+        expect(p.worstVa1m, 8600);
+        expect(p.cutVA, 11700);
+        final back = PowerSummary.fromJson(p.toJson());
+        expect(back.linky, isTrue);
+        expect(back.cutVA, 11700);
+      });
+
+      test('sans valeur encore, le pic est inconnu', () {
+        final p =
+            PowerSummary.parse(
+              body
+                  .replaceFirst('"va":8400', '"va":null')
+                  .replaceFirst('"vaLinky":8600', '"vaLinky":null'),
+            )!;
+        expect(p.worstVa1m, isNull);
+      });
+
+      test('en triphasé aussi', () {
+        final p =
+            PowerSummary.parse(
+              '{"subscribedVA":18000,"cutVA":23400,"triphase":true,'
+              '"frequencyValue":"vaLinky","worst":{"phases":['
+              '{"phase":1,"va1m":{"va":7600},"vaLinky":{"va":5100,"date":"2026-11-24","source":"meter"}},'
+              '{"phase":2,"va1m":{"va":6900},"vaLinky":{"va":null}}]},'
+              '"months":[{"month":"2026-10","phases":[{"phase":1,"va1m":7000,"vaLinky":null}]}]}',
+            )!;
+        expect(p.phasePeaks, [
+          (phase: 1, va: 5100, when: '2026-11-24', legacy: false),
+        ]);
+        expect(p.worstPhaseVa1m, 5100);
+      });
+
+      test('une box plus ancienne garde la minute', () {
+        final p =
+            PowerSummary.parse(
+              body.replaceFirst('"frequencyValue":"vaLinky",', ''),
+            )!;
+        expect(p.linky, isFalse);
+        expect(p.worstVa1m, 12639);
+      });
+    });
+
     group('triphasé', () {
       const tri =
           '{"subscribedVA":12000,"triphase":true,"bands":[50,60,70,80,90,100],'

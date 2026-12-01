@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../tv/tv_theme.dart';
@@ -18,6 +19,9 @@ class PanelMiniBars extends StatelessWidget {
   final String? lineLabel;
   final Color lineColor;
 
+  /// D'autres lignes de repère, quand une ne suffit pas.
+  final List<(double, String, Color)> marks;
+
   /// Libellés sous l'axe, répartis de gauche à droite.
   final List<String> labels;
   final double height;
@@ -31,6 +35,7 @@ class PanelMiniBars extends StatelessWidget {
     this.line,
     this.lineLabel,
     this.lineColor = TvColors.warn,
+    this.marks = const [],
     this.labels = const [],
     this.height = 64,
   });
@@ -48,9 +53,11 @@ class PanelMiniBars extends StatelessWidget {
               color,
               highlight,
               highlightColor ?? color,
-              line,
-              lineLabel,
-              lineColor,
+              [
+                if (line case final mark? when mark > 0)
+                  (mark, lineLabel ?? '', lineColor),
+                ...marks,
+              ],
             ),
           ),
         ),
@@ -77,24 +84,23 @@ class _MiniBarsPainter extends CustomPainter {
   final Color color;
   final int? highlight;
   final Color highlightColor;
-  final double? line;
-  final String? lineLabel;
-  final Color lineColor;
+  final List<(double, String, Color)> marks;
 
   _MiniBarsPainter(
     this.values,
     this.color,
     this.highlight,
     this.highlightColor,
-    this.line,
-    this.lineLabel,
-    this.lineColor,
+    this.marks,
   );
 
   @override
   void paint(Canvas canvas, Size size) {
     if (values.isEmpty) return;
-    final top = math.max(values.fold<double>(0, math.max), (line ?? 0) * 1.12);
+    final top = math.max(
+      values.fold<double>(0, math.max),
+      marks.fold<double>(0, (m, mark) => math.max(m, mark.$1)) * 1.12,
+    );
     if (top <= 0) return;
     final slot = size.width / values.length;
     final width = math.max(1.0, slot * 0.64);
@@ -121,8 +127,7 @@ class _MiniBarsPainter extends CustomPainter {
       );
     }
 
-    final mark = line;
-    if (mark != null && mark > 0) {
+    for (final (mark, text, lineColor) in marks) {
       final y = size.height - size.height * mark / top;
       final paint =
           Paint()
@@ -135,7 +140,7 @@ class _MiniBarsPainter extends CustomPainter {
           paint,
         );
       }
-      if (lineLabel case final text?) {
+      if (text.isNotEmpty) {
         final label = TextPainter(
           text: TextSpan(
             text: text,
@@ -157,7 +162,9 @@ class _MiniBarsPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_MiniBarsPainter old) =>
-      old.values != values || old.highlight != highlight || old.line != line;
+      old.values != values ||
+      old.highlight != highlight ||
+      !listEquals(old.marks, marks);
 }
 
 /// Une jauge horizontale : où se situe une puissance par rapport au
@@ -171,8 +178,13 @@ class PanelPeakMeter extends StatelessWidget {
   /// Valeur incertaine : montrée en gris, sans crier au dépassement.
   final bool uncertain;
 
+  /// Le seuil de coupure, en part du maximum (1,3 pour un Linky). La jauge
+  /// va alors jusqu'à lui : dépasser l'abonnement n'est pas encore couper.
+  final double? cut;
+
   const PanelPeakMeter({
     super.key,
+    this.cut,
     this.uncertain = false,
     required this.ratio,
     required this.leftLabel,
@@ -184,9 +196,12 @@ class PanelPeakMeter extends StatelessWidget {
     final color =
         uncertain
             ? TvColors.muted
-            : ratio >= 0.9
+            : ratio >= (cut == null ? 0.9 : cut! * 0.9)
             ? TvColors.bad
-            : (ratio >= 0.7 ? TvColors.warn : TvColors.ok);
+            : (ratio >= (cut == null ? 0.7 : 0.8)
+                ? TvColors.warn
+                : TvColors.ok);
+    final full = cut ?? 1.0;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -204,15 +219,16 @@ class PanelPeakMeter extends StatelessWidget {
                     ),
                   ),
                   Container(
-                    width: w * ratio.clamp(0.02, 1.0),
+                    width: w * (ratio / full).clamp(0.02, 1.0),
                     decoration: BoxDecoration(
                       color: color,
                       borderRadius: BorderRadius.circular(99),
                     ),
                   ),
-                  // 80 % : au-delà, le disjoncteur n'est plus très loin.
+                  // 80 % : au-delà, le disjoncteur n'est plus très loin. Avec
+                  // le seuil de coupure, le repère est l'abonnement.
                   Positioned(
-                    left: w * 0.8 - 1,
+                    left: w * (cut == null ? 0.8 : 1 / full) - 1,
                     top: 0,
                     bottom: 0,
                     child: Container(width: 2, color: TvColors.text),
@@ -223,16 +239,17 @@ class PanelPeakMeter extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 4),
-        Row(
+        // Sur un écran étroit, le maximum passe à la ligne.
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          spacing: 8,
           children: [
-            Expanded(
-              child: Text(
-                leftLabel,
-                style: TextStyle(
-                  fontSize: 12,
-                  color: color,
-                  fontWeight: FontWeight.w700,
-                ),
+            Text(
+              leftLabel,
+              style: TextStyle(
+                fontSize: 12,
+                color: color,
+                fontWeight: FontWeight.w700,
               ),
             ),
             Text(
