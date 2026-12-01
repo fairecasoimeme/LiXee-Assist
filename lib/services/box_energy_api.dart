@@ -182,6 +182,9 @@ class ApiShedding {
   final int? minuteLoadPercent;
   final List<({String ieee, String name, bool cut})> devices;
 
+  /// Les paliers (v3.4) ; `null` si la box n'en a pas.
+  final SheddingPlan? plan;
+
   const ApiShedding({
     required this.active,
     this.since,
@@ -190,6 +193,7 @@ class ApiShedding {
     this.minuteVA,
     this.minuteLoadPercent,
     this.devices = const [],
+    this.plan,
   });
 
   static ApiShedding? parse(String body) {
@@ -206,6 +210,7 @@ class ApiShedding {
     }
 
     return ApiShedding(
+      plan: SheddingPlan.parse(decoded),
       active: decoded['active'] as bool,
       since: text(decoded['since']),
       lastEnd: text(decoded['lastEnd']),
@@ -228,6 +233,116 @@ class ApiShedding {
                 cut: d['cut'] == true,
               ),
       ],
+    );
+  }
+}
+
+/// Un palier du délestage : une prise, la borne, le routeur solaire ou les
+/// thermostats, et ce que la box en fait, en clair.
+typedef SheddingTier =
+    ({String type, String name, String? action, bool applied, int? watts});
+
+/// Un délestage passé ; [end] est `null` s'il est en cours. [avoided] : la
+/// box a agi avant que le compteur ne signale le dépassement, et il ne l'a
+/// pas signalé ensuite.
+typedef SheddingEvent = ({DateTime start, DateTime? end, bool avoided});
+
+/// Le délestage par paliers (v3.4), appliqués dans l'ordre.
+class SheddingPlan {
+  /// Les champs utiles de la réponse, gardés tels quels d'un lancement à
+  /// l'autre.
+  final Map<String, dynamic> raw;
+  final List<SheddingTier> tiers;
+
+  /// Ce qui déclenche : `linky` (le filtre du compteur), `meter` (son
+  /// signal de dépassement) ou `minute` (la charge de la minute).
+  final String? trigger;
+  final int? linkyPercent;
+  final int? anticipationPercent;
+
+  /// Où en est le filtre du Linky, en % du seuil de coupure.
+  final int? cutPercent;
+  final int? cutVA;
+  final List<SheddingEvent> log;
+
+  /// Délestages du mois en cours, et ceux qui ont devancé le compteur.
+  final int? monthCount;
+  final int? monthAvoided;
+
+  const SheddingPlan._({
+    required this.raw,
+    required this.tiers,
+    this.trigger,
+    this.linkyPercent,
+    this.anticipationPercent,
+    this.cutPercent,
+    this.cutVA,
+    this.log = const [],
+    this.monthCount,
+    this.monthAvoided,
+  });
+
+  static SheddingPlan? parse(Map json) {
+    final list = json['tiers'];
+    if (list is! List) return null;
+    int? positive(Object? raw) => switch (_int(raw)) {
+      final v? when v >= 0 => v,
+      _ => null,
+    };
+    DateTime? epoch(Object? raw) => switch (_int(raw)) {
+      final s? when s > 0 => DateTime.fromMillisecondsSinceEpoch(s * 1000),
+      _ => null,
+    };
+    String? text(Object? raw) {
+      final s = raw is String ? raw.trim() : '';
+      return s.isEmpty ? null : s;
+    }
+
+    final month = json['month'] is Map ? json['month'] as Map : const {};
+    final trigger = text(json['trigger']);
+    return SheddingPlan._(
+      raw: {
+        for (final key in const [
+          'tiers',
+          'trigger',
+          'linkyPercent',
+          'anticipationPercent',
+          'cutPercent',
+          'cutVA',
+          'log',
+          'month',
+        ])
+          if (json[key] != null) key: json[key],
+      },
+      tiers: [
+        for (final t in list)
+          if (t is Map)
+            if (text(t['name']) ?? text(t['action']) case final name?)
+              (
+                type: '${t['type']}',
+                name: name,
+                action: text(t['name']) == null ? null : text(t['action']),
+                applied: t['applied'] == true,
+                watts: positive(t['w']),
+              ),
+      ],
+      trigger: trigger,
+      linkyPercent: positive(json['linkyPercent']),
+      anticipationPercent: positive(json['anticipationPercent']),
+      cutPercent: positive(json['cutPercent']),
+      cutVA: positive(json['cutVA']),
+      log: [
+        for (final e in json['log'] is List ? json['log'] as List : const [])
+          if (e is Map)
+            if (epoch(e['start']) case final start?)
+              (
+                start: start,
+                end: epoch(e['end']),
+                avoided: e['avoided'] == true,
+              ),
+      ],
+      monthCount: positive(month['count']),
+      monthAvoided: positive(month['avoided']),
     );
   }
 }

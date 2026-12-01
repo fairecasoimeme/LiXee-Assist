@@ -700,7 +700,9 @@ class PanelSavingsView extends StatelessWidget {
     String name(String ieee) =>
         shedding?.names[ieee] ?? deviceNames[ieee] ?? ieee;
     final names = [for (final ieee in devices) name(ieee)];
-    final active = devices.isNotEmpty;
+    final active = shedding?.enabled ?? false;
+    final plan = shedding?.plan;
+    final tiers = plan?.tiers ?? const <SheddingTier>[];
     final cutting = shedding?.active == true;
     final cut = [
       for (final ieee in shedding?.cut ?? const <String>{}) name(ieee),
@@ -718,11 +720,33 @@ class PanelSavingsView extends StatelessWidget {
           ),
           _body(
             'Quand vous allumez trop d\'appareils à la fois, le disjoncteur '
-            'saute. La box peut l\'éviter : juste avant, elle éteint '
+            'saute. La box peut l\'éviter : juste avant, elle ${tiers.isEmpty ? 'éteint' : 'éteint ou réduit'} '
             'd\'elle-même un gros appareil qui peut attendre, comme un '
             'radiateur ou le chauffe-eau.',
           ),
-          if (cutting) ...[
+          if (plan != null && active) ..._sheddingGauge(plan),
+          if (cutting && tiers.isNotEmpty) ...[
+            _body(
+              'En ce moment, la box réduit la consommation pour que le '
+              'disjoncteur ne saute pas.'
+              '${(shedding?.restoreMinutes ?? 0) > 0 ? ' Elle rétablira tout d\'elle-même quand la consommation aura baissé.' : ''}',
+            ),
+            for (final (i, t) in tiers.indexed) _tier(i, t, cutting: true),
+            if (onRestoreShedding != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 10),
+                child: _RestoreButton(onRestore: onRestoreShedding!),
+              ),
+          ] else if (tiers.isNotEmpty) ...[
+            _body(
+              tiers.length > 1
+                  ? 'Ce qu\'elle réduit, dans l\'ordre, jusqu\'à ce que cela suffise :'
+                  : 'Ce qu\'elle réduit :',
+            ),
+            for (final (i, t) in tiers.indexed) _tier(i, t),
+            if (shedding?.lastAt case final at? when plan!.log.isEmpty)
+              _body('Dernière fois : $at.'),
+          ] else if (cutting) ...[
             _body(
               'En ce moment, la box a coupé '
               '${cut.isEmpty ? 'des appareils' : cut.join(', ')} pour que le '
@@ -745,12 +769,139 @@ class PanelSavingsView extends StatelessWidget {
               ),
           ] else
             _body(
-              'Pour l\'activer, choisissez ces appareils dans la box : menu '
-              'Config, puis Linky, rubrique Délestage.',
+              plan != null
+                  ? 'Pour l\'activer, choisissez ces appareils dans la box : '
+                      'menu Config, puis Délestage.'
+                  : 'Pour l\'activer, choisissez ces appareils dans la box : menu '
+                      'Config, puis Linky, rubrique Délestage.',
             ),
+          if (plan != null) ..._sheddingLog(plan),
         ],
       ),
     );
+  }
+
+  /// Ce qui déclenche le délestage et, avec le filtre du Linky, où il en est.
+  List<Widget> _sheddingGauge(SheddingPlan plan) {
+    final at = extras?.minuteAt;
+    final fresh =
+        at != null &&
+        DateTime.now().difference(at) < const Duration(minutes: 3);
+    final limit = plan.linkyPercent ?? 0;
+    final when = switch (plan.trigger) {
+      'linky' when limit > 0 =>
+        'Elle agit à $limit % du seuil où le compteur coupe'
+            '${plan.cutVA == null ? '' : ' (${tvNumber(plan.cutVA! / 1000, decimals: 1)} kVA tenus plusieurs minutes)'}.',
+      'minute' when (plan.anticipationPercent ?? 0) > 0 =>
+        'Elle agit quand la charge de la dernière minute atteint '
+            '${plan.anticipationPercent} % de votre abonnement.',
+      'meter' => 'Elle agit quand le compteur signale un dépassement.',
+      _ => null,
+    };
+    return [
+      if (when != null) _body(when),
+      if (fresh && plan.trigger == 'linky' && limit > 0 && limit < 100)
+        if (plan.cutPercent case final percent?)
+          Padding(
+            padding: const EdgeInsets.only(top: 10),
+            child: PanelPeakMeter(
+              // Le repère est le délestage, le bout de la jauge la coupure.
+              ratio: percent / limit,
+              cut: 100 / limit,
+              leftLabel: 'En ce moment : $percent % de la coupure',
+              rightLabel: 'délestage à $limit %',
+            ),
+          ),
+    ];
+  }
+
+  /// Un palier : ce que c'est, ce que la box en fait, s'il est appliqué.
+  Widget _tier(int index, SheddingTier tier, {bool cutting = false}) {
+    final on = cutting && tier.applied;
+    return Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 24,
+            child: Text(
+              '${index + 1}.',
+              style: const TextStyle(fontSize: 13, color: TvColors.muted),
+            ),
+          ),
+          Expanded(
+            child: Text.rich(
+              TextSpan(
+                children: [
+                  TextSpan(
+                    text: tier.name,
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  if (tier.action case final action?)
+                    TextSpan(
+                      text: ' · $action',
+                      style: const TextStyle(color: TvColors.muted),
+                    ),
+                  if (tier.watts case final w? when w > 0)
+                    TextSpan(
+                      text: ' · ${tvNumber(w)} W',
+                      style: const TextStyle(color: TvColors.muted),
+                    ),
+                ],
+              ),
+              style: const TextStyle(fontSize: 13),
+            ),
+          ),
+          if (on) ...[
+            const SizedBox(width: 8),
+            const Text(
+              'appliqué',
+              style: TextStyle(
+                fontSize: 12,
+                color: TvColors.warn,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  /// Le bilan du mois et les trois derniers délestages.
+  List<Widget> _sheddingLog(SheddingPlan plan) {
+    String two(int v) => v.toString().padLeft(2, '0');
+    String date(DateTime d) =>
+        '${two(d.day)}/${two(d.month)} à ${two(d.hour)}:${two(d.minute)}';
+    String lasted(SheddingEvent e) {
+      final end = e.end;
+      if (end == null) return 'en cours';
+      final minutes = end.difference(e.start).inMinutes;
+      if (minutes < 1) return 'moins d\'une minute';
+      return minutes < 60
+          ? '$minutes min'
+          : '${minutes ~/ 60} h ${two(minutes % 60)}';
+    }
+
+    final count = plan.monthCount ?? 0;
+    final avoided = plan.monthAvoided ?? 0;
+    return [
+      if (count > 0)
+        _body(
+          'Ce mois-ci : $count délestage${count > 1 ? 's' : ''}'
+          '${avoided > 0 ? ', dont $avoided avant que le compteur ne signale un dépassement' : ''}.',
+        ),
+      for (final e in plan.log.take(3))
+        Padding(
+          padding: const EdgeInsets.only(top: 4),
+          child: Text(
+            '${date(e.start)} · ${lasted(e)}'
+            '${e.avoided ? ' · dépassement évité' : ''}',
+            style: const TextStyle(fontSize: 12, color: TvColors.muted),
+          ),
+        ),
+    ];
   }
 }
 

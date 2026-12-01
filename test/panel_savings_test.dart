@@ -286,6 +286,64 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  EnergyExtras tiered(String fields) => EnergyExtras(
+    minuteAt: DateTime.now(),
+    shedding: Shedding(
+      const [],
+      active: fields.contains('"active":true'),
+      restoreMinutes: 5,
+      plan: ApiShedding.parse('{$fields}')!.plan,
+    ),
+  );
+  const tiers =
+      '"trigger":"linky","linkyPercent":80,"cutVA":11700,"cutPercent":60,'
+      '"tiers":[{"type":"evse","name":"Borne","action":"limiter à 6 A","applied":true,"w":7200},'
+      '{"type":"router","name":"Ballon d\'eau chaude","action":"couper","applied":false,"w":null}],'
+      '"log":[{"start":1796000000,"end":1796000600,"avoided":true}],'
+      '"month":{"count":1,"avoided":1}';
+
+  testWidgets('délestage par paliers, sans aucune prise', (tester) async {
+    await _pump(tester, tiered('"active":false,$tiers'));
+    await tester.scrollUntilVisible(
+      find.textContaining('dépassement évité'),
+      200,
+    );
+    expect(find.text('Protection anti-coupure : activée'), findsOneWidget);
+    expect(find.textContaining('80 % du seuil'), findsOneWidget);
+    expect(find.text('En ce moment : 60 % de la coupure'), findsOneWidget);
+    expect(find.text('Borne · limiter à 6 A · 7 200 W'), findsNothing);
+    expect(
+      find.byWidgetPredicate(
+        (w) =>
+            w is Text &&
+            (w.textSpan?.toPlainText() ?? '').startsWith(
+              'Borne · limiter à 6 A',
+            ),
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('appliqué'), findsNothing);
+    expect(find.textContaining('dont 1 avant que'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('délestage en cours : les paliers appliqués', (tester) async {
+    await _pump(tester, tiered('"active":true,$tiers'));
+    await tester.scrollUntilVisible(
+      find.textContaining('dépassement évité'),
+      200,
+    );
+    expect(find.text('appliqué'), findsOneWidget);
+    expect(find.textContaining('rétablira tout'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('paliers possibles mais vides : où les régler', (tester) async {
+    await _pump(tester, tiered('"active":false,"tiers":[]'));
+    await tester.scrollUntilVisible(find.textContaining('puis Délestage'), 200);
+    expect(find.text('Protection anti-coupure : désactivée'), findsOneWidget);
+  });
+
   testWidgets('sans pic par phase, la phase la plus chargée seule', (
     tester,
   ) async {

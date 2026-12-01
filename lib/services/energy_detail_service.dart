@@ -478,6 +478,12 @@ class Shedding {
   /// elle ne le fait pas.
   final int restoreMinutes;
 
+  /// Les paliers (v3.4), qui ne sont pas que des prises.
+  final SheddingPlan? plan;
+
+  /// La box a-t-elle quelque chose à réduire ?
+  bool get enabled => devices.isNotEmpty || (plan?.tiers.isNotEmpty ?? false);
+
   const Shedding(
     this.devices, {
     this.lastAt,
@@ -485,6 +491,7 @@ class Shedding {
     this.names = const {},
     this.cut = const {},
     this.restoreMinutes = 0,
+    this.plan,
   });
 
   Map<String, dynamic> toJson() => {
@@ -494,6 +501,7 @@ class Shedding {
     'names': names,
     'cut': cut.toList(),
     'restoreMinutes': restoreMinutes,
+    if (plan != null) 'plan': plan!.raw,
   };
 
   factory Shedding.fromJson(Map<String, dynamic> json) => Shedding(
@@ -507,6 +515,7 @@ class Shedding {
     },
     cut: {for (final d in (json['cut'] as List?) ?? const []) '$d'},
     restoreMinutes: json['restoreMinutes'] as int? ?? 0,
+    plan: json['plan'] is Map ? SheddingPlan.parse(json['plan'] as Map) : null,
   );
 }
 
@@ -1002,6 +1011,7 @@ class EnergyDetailService {
         if (d.cut) d.ieee,
     },
     restoreMinutes: s.restoreMinutes,
+    plan: s.plan,
   );
 
   /// Relit la moyenne sur une minute et l'état du délestage (v2.26) : à

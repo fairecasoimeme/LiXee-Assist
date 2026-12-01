@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zigpower_connect/services/box_energy_api.dart';
 import 'package:zigpower_connect/services/energy_advice.dart';
@@ -66,6 +68,40 @@ void main() {
       )!.minuteLoadPercent,
       isNull,
     );
+  });
+
+  test('/api/delestage par paliers (v3.4)', () {
+    final s =
+        ApiShedding.parse(
+          '{"active":true,"since":"01/12/2026 18:42","reason":"linky","applied":1,'
+          '"trigger":"linky","linkyPercent":80,"cutVA":11700,"cutPercent":83,'
+          '"nowCutPercent":91,"devices":[],"tiers":['
+          '{"type":"evse","id":1,"amps":6,"name":"Borne","action":"limiter à 6 A","applied":true,"w":7200},'
+          '{"type":"thermo","mode":"eco","zones":[1],"name":"Thermostats","action":"passer en éco","applied":false,"w":null}],'
+          '"log":[{"start":1796123000,"end":null,"tiers":1,"reason":"linky","meterSignal":false,"avoided":true},'
+          '{"start":1796000000,"end":1796000600,"avoided":false}],'
+          '"month":{"count":2,"avoided":1}}',
+        )!;
+    final plan = s.plan!;
+    expect(plan.tiers.map((t) => t.name), ['Borne', 'Thermostats']);
+    expect(plan.tiers.first.applied, isTrue);
+    expect(plan.tiers.first.watts, 7200);
+    expect(plan.tiers.last.watts, isNull);
+    expect(plan.cutPercent, 83);
+    expect(plan.log.first.end, isNull);
+    expect(plan.log.last.end!.difference(plan.log.last.start).inMinutes, 10);
+    expect(plan.monthAvoided, 1);
+    // Sans aucune prise, la protection est bien activée, même relue.
+    final kept = Shedding(const [], plan: plan);
+    expect(kept.enabled, isTrue);
+    final back = Shedding.fromJson(
+      jsonDecode(jsonEncode(kept.toJson())) as Map<String, dynamic>,
+    );
+    expect(back.enabled, isTrue);
+    expect(back.plan!.tiers.length, 2);
+    // Une box d'avant les paliers.
+    expect(ApiShedding.parse('{"active":false,"devices":[]}')!.plan, isNull);
+    expect(const Shedding([]).enabled, isFalse);
   });
 
   group('risque de coupure à la minute', () {
@@ -341,10 +377,7 @@ void main() {
                   ),
             )!;
         expect([for (final x in p.phasePeaks) x.legacy], [true, true, false]);
-        expect(
-          PowerSummary.fromJson(p.toJson()).phasePeaks,
-          p.phasePeaks,
-        );
+        expect(PowerSummary.fromJson(p.toJson()).phasePeaks, p.phasePeaks);
       });
 
       test('le palier se juge sur la phase, pas sur le total', () {
