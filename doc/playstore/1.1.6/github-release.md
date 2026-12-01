@@ -10,6 +10,7 @@
 
 ### Avec une LiXee-Box en v3.4
 - **Abonnement jugé comme le Linky coupe** : le pic est mesuré avec le filtre du compteur, et la jauge va jusqu'à la coupure (1,3 fois l'abonnement). En triphasé, la même règle s'applique à chaque phase. Les mois d'avant la mise à jour de la box, surestimés, sont en gris et ne suffisent jamais à déclarer l'abonnement juste.
+- **Délestage par paliers** : la carte « Protection anti-coupure » montre ce qui déclenche la box, les paliers dans l'ordre (prises, borne, routeur solaire, thermostats), ceux qui sont appliqués, et le bilan du mois. Avec le déclenchement Linky, une jauge dit où l'on en est de la coupure.
 - **Risque de coupure** relu chaque minute auprès de la box.
 - **Abonnement non saisi** dans la box : l'application prévient que les coûts sont sous-estimés.
 
