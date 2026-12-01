@@ -1,0 +1,5 @@
+• Kiosk: history by day, week, month or year, with temperatures and plug usage.
+• Kiosk: values of IP devices (weather, EcoWatt, charger…), EcoWatt signal and solar surplus.
+• LiXee-Box v3.4: the subscription is judged the way the Linky meter cuts off.
+• Three-phase: power of each phase fixed in historic mode.
+• Renaming a .local box no longer breaks widgets, kiosk or notifications.
