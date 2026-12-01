@@ -1,11 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../services/box_client.dart';
 import '../services/energy_advice.dart';
 import '../services/energy_detail_service.dart';
+import '../services/energy_history_api.dart';
 import '../services/widget_data_service.dart';
 import '../tv/tv_tabs.dart';
 import '../tv/tv_theme.dart';
+import 'panel_history.dart';
 
 /// Comment passer d'une heure à l'autre : au doigt, ou aux flèches de la
 /// télécommande sur une TV.
@@ -28,10 +31,14 @@ class PanelChartDetail extends StatefulWidget {
   /// Ouverte depuis la TV : on la parcourt à la télécommande.
   final bool remote;
 
+  /// La box, pour ouvrir son historique ; `null` si elle n'en a pas.
+  final BoxDevice? device;
+
   const PanelChartDetail({
     super.key,
     required this.snapshot,
     this.extras,
+    this.device,
     this.remote = false,
   });
 
@@ -41,6 +48,7 @@ class PanelChartDetail extends StatefulWidget {
     LinkySnapshot snapshot,
     EnergyExtras? extras, {
     bool remote = false,
+    BoxDevice? device,
   }) {
     if (snapshot.hourly.isEmpty) return Future.value();
     return Navigator.of(context).push(
@@ -51,6 +59,7 @@ class PanelChartDetail extends StatefulWidget {
               snapshot: snapshot,
               extras: extras,
               remote: remote,
+              device: device,
             ),
       ),
     );
@@ -87,8 +96,10 @@ class _PanelChartDetailState extends State<PanelChartDetail> {
       selected: _selected,
       onSelect: (i) => setState(() => _selected = i),
       hourMarks: 7,
+      temperatures: widget.extras?.temperatures ?? const [],
     );
     final detail = _HourDetail(
+      temperatures: widget.extras?.temperatures ?? const [],
       hours: _hours,
       index: _selected,
       contract: s.contract,
@@ -198,11 +209,17 @@ class _PanelChartDetailState extends State<PanelChartDetail> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text(
-                'Ta consommation, heure par heure',
+              Text(
+                // Avec le bouton d'historique, il reste moins de place.
+                widget.device != null && widget.extras?.advice != null
+                    ? 'Heure par heure'
+                    : 'Ta consommation, heure par heure',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+                style: const TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w800,
+                ),
               ),
               Text(
                 '24 dernières heures${parts.isEmpty ? '' : ' · ${parts.join(' · ')}'}',
@@ -213,6 +230,14 @@ class _PanelChartDetailState extends State<PanelChartDetail> {
             ],
           ),
         ),
+        // L'archive est venue avec les conseils de la box (v3.3).
+        if (widget.device case final device?
+            when widget.extras?.advice != null && !widget.remote)
+          TextButton.icon(
+            icon: const Icon(Icons.history),
+            label: const Text('Historique'),
+            onPressed: () => PanelHistoryScreen.open(context, device),
+          ),
       ],
     );
   }
@@ -236,8 +261,10 @@ class _HourDetail extends StatelessWidget {
   final Map<String, int> subMeterColors;
   final double? budgetWh;
   final bool remote;
+  final List<HourlyTemperature> temperatures;
 
   const _HourDetail({
+    this.temperatures = const [],
     required this.hours,
     required this.index,
     required this.contract,
@@ -376,6 +403,34 @@ class _HourDetail extends StatelessWidget {
               'Injecté sur le réseau : ${_kwh(s.productionWh)}'
               '${s.revenueEur > 0 ? ' · +${tvNumber(s.revenueEur, decimals: 2)} €' : ''}',
               style: const TextStyle(fontSize: 14, color: TvColors.solar),
+            ),
+          ),
+        if (temperatures.any((t) => t.byHour[s.hour] != null))
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Wrap(
+              spacing: 16,
+              runSpacing: 2,
+              children: [
+                for (final (k, t) in temperatures.indexed)
+                  if (t.byHour[s.hour] case final degrees?)
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.thermostat,
+                          size: 16,
+                          color: tvTemperatureColor(k),
+                        ),
+                        Flexible(
+                          child: Text(
+                            '${t.name} ${tvNumber(degrees, decimals: 1)} °C',
+                            style: const TextStyle(fontSize: 14),
+                          ),
+                        ),
+                      ],
+                    ),
+              ],
             ),
           ),
         if (parts.length > 1) ...[

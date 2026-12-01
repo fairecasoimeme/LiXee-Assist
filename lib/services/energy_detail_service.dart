@@ -6,6 +6,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'box_advice.dart';
 import 'box_client.dart';
 import 'box_energy_api.dart';
+import 'energy_history_api.dart';
+import 'solar_router.dart';
 import 'widget_data_service.dart';
 
 /// Un compteur à impulsions suivi par la box en plus du Linky.
@@ -173,7 +175,17 @@ class EnergyExtras {
   /// pour une box plus ancienne, dont l'application fait les calculs.
   final BoxAdvice? advice;
 
+  /// Températures des 24 dernières heures (v3.3), une par sonde choisie
+  /// sur la box.
+  final List<HourlyTemperature> temperatures;
+
+  /// Le routeur solaire de la box (v3.4) ; relevé à chaque fois, jamais
+  /// enregistré.
+  final SolarRouter? router;
+
   const EnergyExtras({
+    this.temperatures = const [],
+    this.router,
     this.advice,
     this.subMeterColors = const {},
     this.utilities = const [],
@@ -228,6 +240,8 @@ class EnergyExtras {
         minuteAt: DateTime.now(),
         minuteLoad: load,
         advice: advice,
+        temperatures: temperatures,
+        router: router,
       );
 
   /// Ce relevé, complété par [known] là où il est revenu vide : une
@@ -259,6 +273,8 @@ class EnergyExtras {
       minuteAt: minuteAt ?? known.minuteAt,
       minuteLoad: minuteLoad ?? known.minuteLoad,
       advice: advice ?? known.advice,
+      temperatures: temperatures.isEmpty ? known.temperatures : temperatures,
+      router: router ?? known.router,
     );
   }
 
@@ -278,6 +294,32 @@ class EnergyExtras {
     minuteAt: minuteAt,
     minuteLoad: minuteLoad,
     advice: advice,
+    temperatures: temperatures,
+    router: router,
+  );
+
+  /// La même chose, avec les températures et le routeur solaire.
+  EnergyExtras withHome(
+    List<HourlyTemperature> temperatures,
+    SolarRouter? router,
+  ) => EnergyExtras(
+    subMeterColors: subMeterColors,
+    utilities: utilities,
+    prices: prices,
+    tariff: tariff,
+    daily: daily,
+    shedding: shedding,
+    thresholds: thresholds,
+    power: power,
+    floorW: floorW,
+    boxAlerts: boxAlerts,
+    modern: modern,
+    minuteVA: minuteVA,
+    minuteAt: minuteAt,
+    minuteLoad: minuteLoad,
+    advice: advice,
+    temperatures: temperatures,
+    router: router,
   );
 
   EnergyExtras withTariff(TariffNow? tariff) => EnergyExtras(
@@ -296,6 +338,8 @@ class EnergyExtras {
     minuteAt: minuteAt,
     minuteLoad: minuteLoad,
     advice: advice,
+    temperatures: temperatures,
+    router: router,
   );
 
   Map<String, dynamic> toJson() => {
@@ -311,6 +355,8 @@ class EnergyExtras {
     'boxAlerts': boxAlerts.map((a) => a.toJson()).toList(),
     'modern': modern,
     if (advice != null) 'advice': advice!.toJson(),
+    if (temperatures.isNotEmpty)
+      'temperatures': [for (final t in temperatures) t.toJson()],
   };
 
   factory EnergyExtras.fromJson(Map<String, dynamic> json) => EnergyExtras(
@@ -358,6 +404,10 @@ class EnergyExtras {
             .toList() ??
         const [],
     modern: json['modern'] == true,
+    temperatures: [
+      for (final t in (json['temperatures'] as List? ?? const []))
+        HourlyTemperature.fromJson(t as Map<String, dynamic>),
+    ],
     advice:
         json['advice'] is Map
             ? BoxAdvice.fromJson(json['advice'] as Map<String, dynamic>)
@@ -608,6 +658,12 @@ class EnergyDetailService {
   static const _weatherInterval = Duration(seconds: 50);
   static final Map<String, DateTime> _lastWeather = {};
 
+  /// Le surplus solaire bouge vite : avec un routeur en marche, il est relu
+  /// chaque minute. Une box sans la route n'est réinterrogée qu'une heure
+  /// plus tard.
+  static final Map<String, DateTime> _lastRouter = {};
+  static final Map<String, DateTime> _noRouterAt = {};
+
   /// Quand une box a répondu ne pas avoir `/api/energy/advice` (avant la
   /// v3.3). La route n'est réessayée qu'une heure plus tard : un kiosque
   /// reste allumé des semaines, et sa box peut être mise à jour entre-temps.
@@ -674,7 +730,10 @@ class EnergyDetailService {
     final tariffDue = full || due(_lastTariff, _tariffInterval);
     final liveRisk = previous?.advice?.liveRisk ?? false;
     final weatherDue = liveRisk && due(_lastWeather, _weatherInterval);
-    if (!tariffDue && !weatherDue) return null;
+    final routerDue =
+        (previous?.router?.enabled ?? false) &&
+        due(_lastRouter, _weatherInterval);
+    if (!tariffDue && !weatherDue && !routerDue) return null;
     final reached = await route();
     if (reached == null) return null;
     try {
@@ -713,7 +772,7 @@ class EnergyDetailService {
       if (advice != null) {
         extras = extras.withAdvice(advice.following(known?.advice));
         _lastWeather[device.key] = DateTime.now();
-      } else if (!full && extras.advice != null) {
+      } else if (!full && (tariffDue || weatherDue) && extras.advice != null) {
         // Entre deux relevés complets, la météo de l'électricité seule, et
         // le risque de coupure d'une box v3.4.
         final body = await _get(reached, '/api/energy/advice?part=weather');
@@ -721,6 +780,10 @@ class EnergyDetailService {
           extras = extras.withAdvice(extras.advice!.withWeather(body));
           _lastWeather[device.key] = DateTime.now();
         }
+      }
+      // Températures et routeur solaire : des routes venues avec les conseils.
+      if (extras.advice != null && (full || routerDue)) {
+        extras = await _home(reached, extras, temperatures: full);
       }
       var tariffAnswered = false;
       try {
@@ -768,6 +831,37 @@ class EnergyDetailService {
       print('[ENERGY] Détail indisponible: $e');
       return null;
     }
+  }
+
+  /// Les températures des 24 heures et le routeur solaire, l'un après
+  /// l'autre. Ce qui ne répond pas garde sa dernière valeur.
+  static Future<EnergyExtras> _home(
+    BoxRoute route,
+    EnergyExtras extras, {
+    required bool temperatures,
+  }) async {
+    var curves = extras.temperatures;
+    if (temperatures) {
+      final body = await _get(route, '/api/energy/temperature?time=hour');
+      curves = (body == null ? null : HourlyTemperature.parse(body)) ?? curves;
+    }
+    var router = extras.router;
+    final key = route.device.key;
+    final absent = _noRouterAt[key];
+    if (absent == null ||
+        DateTime.now().difference(absent) >= _adviceRetry) {
+      try {
+        final body = await BoxClient.get(route, '/api/router');
+        final fresh = body == null ? null : SolarRouter.parse(body);
+        _lastRouter[key] = DateTime.now();
+        // Une box qui l'a déjà donné a pu refuser une requête de trop.
+        if (fresh == null && router == null) _noRouterAt[key] = DateTime.now();
+        router = fresh ?? router;
+      } catch (e) {
+        print('[ENERGY] /api/router: ${e.runtimeType}');
+      }
+    }
+    return extras.withHome(curves, router);
   }
 
   /// Relève les sous-compteurs, puis les compteurs de gaz et d'eau.

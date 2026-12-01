@@ -7,6 +7,7 @@ import '../services/tariff_compare.dart';
 import '../services/widget_data_service.dart';
 import '../tv/tv_theme.dart';
 import 'panel_minicharts.dart';
+import 'panel_solar.dart';
 
 /// Carte du kiosque, au fond des autres vues.
 Widget _card({required Widget child, EdgeInsetsGeometry? padding}) => Container(
@@ -321,6 +322,7 @@ class PanelSavingsView extends StatelessWidget {
           _source(),
           if (PanelMonthCard.of(extras, withDays: true) case final month?)
             month,
+          if (PanelSolarCard.of(extras?.router) case final solar?) solar,
           if (_floor() case final floor?) floor,
           if (_subscription(peaks.data ?? const {}) case final card?) card,
           _TariffCard(snapshot: snapshot, extras: extras),

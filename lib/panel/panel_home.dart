@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../screens/home_screen.dart' show resolveMdnsIP;
 import '../services/action_group_service.dart';
+import '../services/device_cards.dart';
 import '../services/device_control_service.dart';
 import '../services/energy_detail_service.dart';
 import '../services/thermostat_service.dart';
@@ -140,6 +141,7 @@ class _PanelHomeScreenState extends State<PanelHomeScreen> {
     switch (_shown) {
       case _Tab.energy || _Tab.savings:
         _refreshEnergy();
+        _refreshSignals();
       case _Tab.devices:
         _refreshDevices();
       case _Tab.groups:
@@ -147,6 +149,21 @@ class _PanelHomeScreenState extends State<PanelHomeScreen> {
       case _Tab.thermostats:
         _refreshZones();
     }
+  }
+
+  DateTime? _devicesAt;
+
+  /// EcoWatt et la météo changent lentement : les appareils qui les donnent
+  /// sont relus toutes les dix minutes quand une autre vue est affichée.
+  void _refreshSignals() {
+    final signals = HomeSignals.of(_devices ?? const []);
+    if (!signals.hasEco && !signals.hasWeather) return;
+    final at = _devicesAt;
+    if (at != null &&
+        DateTime.now().difference(at) < const Duration(minutes: 10)) {
+      return;
+    }
+    _refreshDevices();
   }
 
   /// Une réponse qui arrive après un changement de box est ignorée.
@@ -173,6 +190,7 @@ class _PanelHomeScreenState extends State<PanelHomeScreen> {
   Future<void> _refreshDevices() async {
     final box = _box;
     if (box == null) return;
+    _devicesAt = DateTime.now();
     final devices = await DeviceControlService.fetchAll(
       box.device,
       mdnsResolver: resolveMdnsIP,
@@ -409,7 +427,7 @@ class _PanelHomeScreenState extends State<PanelHomeScreen> {
   Widget _swipe(List<_Tab> tabs, _Tab current) {
     final index = tabs.indexOf(current);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !_pages.hasClients) return;
+      if (!mounted || !_pages.hasClients || _moving > 0) return;
       final page = _pages.page;
       // En plein glissement, la page n'est pas entière : on ne la reprend
       // pas au doigt.
@@ -422,6 +440,8 @@ class _PanelHomeScreenState extends State<PanelHomeScreen> {
     return PageView(
       controller: _pages,
       onPageChanged: (i) {
+        // Pendant un trajet demandé, les vues traversées ne comptent pas.
+        if (_moving > 0) return;
         if (i >= tabs.length || tabs[i] == _current) return;
         setState(() => _current = tabs[i]);
         _refreshCurrent();
@@ -434,11 +454,29 @@ class _PanelHomeScreenState extends State<PanelHomeScreen> {
   void _step(List<_Tab> tabs, int direction) {
     final target = tabs.indexOf(_shown) + direction;
     if (target < 0 || target >= tabs.length || !_pages.hasClients) return;
-    _pages.animateToPage(
-      target,
-      duration: const Duration(milliseconds: 280),
-      curve: Curves.easeOutCubic,
-    );
+    _goTo(tabs[target], tabs);
+  }
+
+  /// Trajets en cours vers une vue demandée. Sans cela, une vue traversée en
+  /// chemin pouvait s'imposer à la place de celle choisie.
+  int _moving = 0;
+
+  Future<void> _goTo(_Tab tab, List<_Tab> tabs) async {
+    setState(() => _current = tab);
+    _refreshCurrent();
+    if (!_pages.hasClients) return;
+    _moving++;
+    try {
+      await _pages.animateToPage(
+        tabs.indexOf(tab),
+        duration: const Duration(milliseconds: 280),
+        curve: Curves.easeOutCubic,
+      );
+    } finally {
+      _moving--;
+      // Interrompu en route : la page est recalée au prochain dessin.
+      if (mounted) setState(() {});
+    }
   }
 
   Widget _content(_Tab tab, List<_Tab> tabs) {
@@ -449,6 +487,8 @@ class _PanelHomeScreenState extends State<PanelHomeScreen> {
           snapshot: box.snapshot!,
           extras: box.extras,
           box: box.name,
+          device: box.device,
+          signals: HomeSignals.of(_devices ?? const []),
         );
       case _Tab.savings:
         return PanelSavingsView(
@@ -493,18 +533,7 @@ class _PanelHomeScreenState extends State<PanelHomeScreen> {
           for (final tab in tabs)
             Expanded(
               child: InkWell(
-                onTap: () {
-                  setState(() => _current = tab);
-                  _refreshCurrent();
-                  final target = tabs.indexOf(tab);
-                  if (_pages.hasClients) {
-                    _pages.animateToPage(
-                      target,
-                      duration: const Duration(milliseconds: 280),
-                      curve: Curves.easeOutCubic,
-                    );
-                  }
-                },
+                onTap: () => _goTo(tab, tabs),
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
