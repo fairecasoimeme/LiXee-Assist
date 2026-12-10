@@ -557,22 +557,50 @@ class PanelEnergyView extends StatelessWidget {
                     'Produit ${tvNumber(s.dailyProductionWh! / 1000, decimals: 2)} kWh',
                     style: small(TvColors.solar),
                   ),
-                const Spacer(),
-                if (load != null) ...[
-                  Text(
-                    'Plancher ${tvNumber(load.watts)} W',
-                    style: small(TvColors.muted),
+                // Le bas de la colonne prend la place qui reste : quand une
+                // alerte dépliée raccourcit la carte, on y garde d'abord
+                // l'âge du relevé, puis le plancher, plutôt que de couper.
+                Expanded(
+                  child: LayoutBuilder(
+                    builder: (context, box) {
+                      final style = DefaultTextStyle.of(
+                        context,
+                      ).style.merge(small(TvColors.muted));
+                      final line =
+                          (TextPainter(
+                            text: TextSpan(text: 'Ag', style: style),
+                            textScaler: MediaQuery.textScalerOf(context),
+                            textDirection: TextDirection.ltr,
+                          )..layout()).height;
+                      final room = (box.maxHeight / line).floor();
+                      final age = 'Relevé ${tvAge(s.timestamp)}';
+                      final floor = [
+                        if (load != null) 'Plancher ${tvNumber(load.watts)} W',
+                        if (load != null)
+                          load.yearlyEur != null
+                              ? '≈ ${tvNumber(load.yearlyEur!)} €/an'
+                              : '≈ ${tvNumber(load.yearlyKWh)} kWh/an',
+                      ];
+                      // Par ordre de priorité.
+                      final wanted =
+                          [age, ...floor].take(room < 0 ? 0 : room).toSet();
+                      return Column(
+                        mainAxisAlignment: MainAxisAlignment.end,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          // Dans l'ordre d'affichage : plancher, puis âge.
+                          for (final text in [...floor, age])
+                            if (wanted.contains(text))
+                              Text(
+                                text,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: small(TvColors.muted),
+                              ),
+                        ],
+                      );
+                    },
                   ),
-                  Text(
-                    load.yearlyEur != null
-                        ? '≈ ${tvNumber(load.yearlyEur!)} €/an'
-                        : '≈ ${tvNumber(load.yearlyKWh)} kWh/an',
-                    style: small(TvColors.muted),
-                  ),
-                ],
-                Text(
-                  'Relevé ${tvAge(s.timestamp)}',
-                  style: small(TvColors.muted),
                 ),
               ],
             ),

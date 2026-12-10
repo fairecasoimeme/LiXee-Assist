@@ -136,6 +136,7 @@ class _MiniBarsPainter extends CustomPainter {
       );
     }
 
+    final placed = <Rect>[];
     for (final (mark, text, lineColor) in marks) {
       final y = size.height - size.height * mark / top;
       final paint =
@@ -161,10 +162,27 @@ class _MiniBarsPainter extends CustomPainter {
           ),
           textDirection: TextDirection.ltr,
         )..layout();
-        label.paint(
-          canvas,
-          Offset(size.width - label.width, math.max(0, y - label.height - 1)),
-        );
+        // Au-dessus de sa ligne s'il y a la place, sinon en dessous : collé
+        // en haut du graphe, le libellé était barré par ses pointillés. Ni
+        // l'un ni l'autre ne doit chevaucher un libellé déjà posé.
+        final x = size.width - label.width;
+        Rect at(double top) => Rect.fromLTWH(x, top, label.width, label.height);
+        final above = at(y - label.height - 1);
+        final below = at(y + 2);
+        bool fits(Rect r) =>
+            r.top >= 0 &&
+            r.bottom <= size.height &&
+            !placed.any((p) => p.overlaps(r));
+        final spot =
+            fits(above)
+                ? above
+                : fits(below)
+                ? below
+                : above.top >= 0
+                ? above
+                : below;
+        placed.add(spot);
+        label.paint(canvas, spot.topLeft);
       }
     }
   }
