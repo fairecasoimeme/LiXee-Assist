@@ -104,9 +104,27 @@ class _MiniBarsPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     if (values.isEmpty) return;
+    // Assez de marge au-dessus de la plus haute ligne pour y poser son
+    // libellé : en dessous, il tomberait entre deux lignes.
+    final labelled = marks.any((m) => m.$2.isNotEmpty);
+    final labelHeight =
+        (TextPainter(
+          text: const TextSpan(
+            text: 'Ag',
+            style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700),
+          ),
+          textDirection: TextDirection.ltr,
+        )..layout()).height;
+    final room =
+        labelled
+            ? math.max(
+              1.12,
+              1 / (1 - math.min(0.5, (labelHeight + 2) / size.height)),
+            )
+            : 1.12;
     final top = math.max(
       values.fold<double>(0, math.max),
-      marks.fold<double>(0, (m, mark) => math.max(m, mark.$1)) * 1.12,
+      marks.fold<double>(0, (m, mark) => math.max(m, mark.$1)) * room,
     );
     if (top <= 0) return;
     final slot = size.width / values.length;
