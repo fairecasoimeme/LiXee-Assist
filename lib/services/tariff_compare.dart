@@ -135,6 +135,10 @@ class TariffComparison {
   /// actuelle, et sa phrase.
   final TariffOption? cheapestOption;
   final double? savingYear;
+
+  /// La moins chère sur les seuls jours relevés (box v3.5) : quand elle
+  /// diffère de [cheapestOption], la phrase de la box le dit déjà.
+  final TariffOption? cheapestPeriod;
   final String? text;
 
   /// Jours dont la box connaît la couleur Tempo, et si l'estimation sur un
@@ -149,6 +153,7 @@ class TariffComparison {
 
   const TariffComparison({
     this.cheapestOption,
+    this.cheapestPeriod,
     this.savingYear,
     this.text,
     this.colorsKnown,

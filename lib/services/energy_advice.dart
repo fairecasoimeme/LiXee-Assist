@@ -466,7 +466,9 @@ class EnergyAdvice {
   /// L'heure en cours, incomplète, n'est pas comptée, et il faut au moins
   /// douze heures complètes pour que le plancher veuille dire quelque chose.
   static BaseLoad? baseLoad(LinkySnapshot snapshot, EnergyExtras? extras) {
-    if (extras?.advice case final box?) return box.baseLoad;
+    if (extras?.advice case final box?) {
+      return _withoutLastHour(box.baseLoad, snapshot);
+    }
     final price = _averagePrice(extras?.prices ?? const {});
     final complete =
         snapshot.hourly.length > 1
@@ -494,6 +496,40 @@ class EnergyAdvice {
       watts,
       price == null ? null : watts * 8760 / 1000 * price,
       hour: calmest.hour,
+    );
+  }
+
+  /// La dernière heure que la box dit complète est souvent encore
+  /// incomplète dans son archive : vue juste après, elle paraît la plus
+  /// calme et fausse le plancher (437 W au lieu d'environ 900). Quand la
+  /// box l'a choisie, l'heure la plus calme est cherchée parmi les autres
+  /// heures qu'elle donne, avec les mêmes règles qu'elle.
+  static BaseLoad? _withoutLastHour(BaseLoad? load, LinkySnapshot snapshot) {
+    if (load == null || load.hours.length < 2) return load;
+    if (load.hour != load.hours.last.hour) return load;
+    final selfConsumes = snapshot.linkyMode == 5 || snapshot.linkyMode == 7;
+    final earlier = load.hours.sublist(0, load.hours.length - 1);
+    final kept = [
+      for (final h in earlier)
+        if (h.wh > 0 && (!selfConsumes || h.producedWh == 0)) h,
+    ];
+    if (kept.length < 4) return load;
+    final calmest = kept.reduce((a, b) => b.wh < a.wh ? b : a);
+    final watts = calmest.wh;
+    final yearly = watts * 8760 / 1000;
+    return BaseLoad(
+      watts,
+      load.yearlyEur == null || load.watts <= 0
+          ? null
+          : load.yearlyEur! * watts / load.watts,
+      hour: calmest.hour,
+      hours: load.hours,
+      text:
+          load.text == null
+              ? null
+              : 'Même au plus calme, la maison consomme $watts W : frigo, '
+                  'box internet, veilles... Sur un an, cela fait '
+                  '${yearly.round()} kWh.',
     );
   }
 

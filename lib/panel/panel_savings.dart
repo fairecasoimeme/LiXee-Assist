@@ -532,6 +532,18 @@ class PanelSavingsView extends StatelessWidget {
                   rightLabel: 'max ${limits('')}',
                 ),
               ],
+              // Une phase dont la box ne connaît encore aucun pic n'est pas
+              // cachée : trois phases, trois lignes.
+              for (final n in [1, 2, 3])
+                if (!phases.any((p) => p.phase == n)) ...[
+                  const SizedBox(height: 8),
+                  PanelPeakMeter(
+                    ratio: 0,
+                    cut: cutRatio,
+                    leftLabel: 'Phase $n : pas encore de pic mesuré',
+                    rightLabel: 'max ${limits('')}',
+                  ),
+                ],
               if (legacy) ...[
                 const SizedBox(height: 6),
                 const Text(
@@ -1009,8 +1021,10 @@ class _TariffCard extends StatelessWidget {
     final periodBest = r.period.reduce(
       (a, b) => b.totalEur < a.totalEur ? b : a,
     );
+    // Depuis la v3.5, la phrase de la box le dit elle-même.
     final split =
         r.text != null &&
+        r.cheapestPeriod == null &&
         periodBest.option != best.option &&
         best.totalEur - periodBest.totalEur >= 0.5;
     final yearSplit = r.costOf(periodBest.option, yearly: true);
@@ -1021,7 +1035,9 @@ class _TariffCard extends StatelessWidget {
       // Le verdict de la box, sur son estimation annuelle.
       verdict = text;
       color =
-          current == null || split
+          current == null ||
+                  split ||
+                  (r.cheapestPeriod != null && r.cheapestPeriod != best.option)
               ? TvColors.focus
               : (r.savingYear != null ? TvColors.warn : TvColors.ok);
     } else if (mine == null) {

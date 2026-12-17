@@ -135,7 +135,7 @@ void main() {
   ) async {
     // Le cas d'un client : Heures creuses moins chère sur 12 jours de
     // décembre, Tempo choisi par la box sur un an.
-    Future<void> pumpTariffs(String cheapest) => _pump(
+    Future<void> pumpTariffs(String cheapest, {String extra = ''}) => _pump(
       tester,
       const EnergyExtras().withAdvice(
         BoxAdvice.parse(
@@ -146,7 +146,7 @@ void main() {
           '{"option":"tempo","kva":18,"energy":207,"subscription":11}],'
           '"year":[{"option":"offPeak","kva":18,"energy":5600,"subscription":330},'
           '{"option":"tempo","kva":18,"energy":5300,"subscription":330}],'
-          '"cheapest":"$cheapest","text":"Au tarif réglementé, votre option '
+          '"cheapest":"$cheapest",$extra"text":"Au tarif réglementé, votre option '
           'actuelle (Tempo) est la moins chère pour votre consommation."}}',
         ),
       ),
@@ -174,6 +174,10 @@ void main() {
 
     // Le même gagnant des deux côtés : rien à ajouter.
     await pumpTariffs('offPeak');
+    expect(find.textContaining('Ce verdict porte sur un an'), findsNothing);
+
+    // Box v3.5 : sa phrase le dit déjà, rien n'est répété.
+    await pumpTariffs('tempo', extra: '"cheapestPeriod":"offPeak",');
     expect(find.textContaining('Ce verdict porte sur un an'), findsNothing);
   });
 
@@ -215,7 +219,9 @@ void main() {
     final meters = tester.widgetList<PanelPeakMeter>(
       find.byType(PanelPeakMeter),
     );
-    expect([for (final m in meters) m.uncertain], [true, false]);
+    // La phase 3, sans pic connu, reste affichée.
+    expect(find.text('Phase 3 : pas encore de pic mesuré'), findsOneWidget);
+    expect([for (final m in meters) m.uncertain], [true, false, false]);
     expect(tester.takeException(), isNull);
   });
 
