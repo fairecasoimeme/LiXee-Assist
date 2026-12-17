@@ -532,6 +532,18 @@ class PanelSavingsView extends StatelessWidget {
                   rightLabel: 'max ${limits('')}',
                 ),
               ],
+              // Une phase dont la box ne connaît encore aucun pic n'est pas
+              // cachée : trois phases, trois lignes.
+              for (final n in [1, 2, 3])
+                if (!phases.any((p) => p.phase == n)) ...[
+                  const SizedBox(height: 8),
+                  PanelPeakMeter(
+                    ratio: 0,
+                    cut: cutRatio,
+                    leftLabel: 'Phase $n : pas encore de pic mesuré',
+                    rightLabel: 'max ${limits('')}',
+                  ),
+                ],
               if (legacy) ...[
                 const SizedBox(height: 6),
                 const Text(
@@ -1003,6 +1015,19 @@ class _TariffCard extends StatelessWidget {
     final yearBest = r.costOf(best.option, yearly: true);
     final paid = paidOver(extras?.daily ?? const [], r.days);
     final missing = extras?.advice?.month?.subscriptionMissing ?? false;
+    // La box choisit sur un an, le tableau montre les jours relevés : en
+    // hiver, une autre option peut y être la moins chère. Sans le dire, sa
+    // phrase contredisait le tableau.
+    final periodBest = r.period.reduce(
+      (a, b) => b.totalEur < a.totalEur ? b : a,
+    );
+    // Depuis la v3.5, la phrase de la box le dit elle-même.
+    final split =
+        r.text != null &&
+        r.cheapestPeriod == null &&
+        periodBest.option != best.option &&
+        best.totalEur - periodBest.totalEur >= 0.5;
+    final yearSplit = r.costOf(periodBest.option, yearly: true);
 
     String verdict;
     Color color;
@@ -1010,7 +1035,9 @@ class _TariffCard extends StatelessWidget {
       // Le verdict de la box, sur son estimation annuelle.
       verdict = text;
       color =
-          current == null
+          current == null ||
+                  split ||
+                  (r.cheapestPeriod != null && r.cheapestPeriod != best.option)
               ? TvColors.focus
               : (r.savingYear != null ? TvColors.warn : TvColors.ok);
     } else if (mine == null) {
@@ -1170,6 +1197,22 @@ class _TariffCard extends StatelessWidget {
               color: color,
             ),
           ),
+          if (split)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(
+                'Ce verdict porte sur un an, estimé par votre box'
+                '${yearBest == null || yearSplit == null ? '' : ' : ${best.option.label} ≈ ${_eur(yearBest.totalEur)}, ${periodBest.option.label} ≈ ${_eur(yearSplit.totalEur)}'}. '
+                'Sur ces ${r.days} jours, ${periodBest.option.label} coûte '
+                '${_eur(best.totalEur - periodBest.totalEur)} de moins'
+                '${best.option == TariffOption.tempo ? " : si vous vous chauffez à l'électricité, les jours rouges de l'hiver pèsent plus que la moyenne, et Tempo peut coûter plus que prévu." : '.'}',
+                style: const TextStyle(
+                  fontSize: 13,
+                  height: 1.3,
+                  color: TvColors.warn,
+                ),
+              ),
+            ),
           for (final note in notes)
             Padding(
               padding: const EdgeInsets.only(top: 4),

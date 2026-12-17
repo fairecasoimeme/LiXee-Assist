@@ -8,6 +8,7 @@ import 'package:zigpower_connect/services/box_energy_api.dart';
 import 'package:zigpower_connect/services/energy_advice.dart';
 import 'package:zigpower_connect/services/energy_detail_service.dart';
 import 'package:zigpower_connect/services/widget_data_service.dart';
+import 'package:zigpower_connect/tv/tv_theme.dart';
 
 /// Un abonnement triphasé de 18 kVA, vu par la box.
 EnergyExtras _threePhase({
@@ -129,6 +130,57 @@ void main() {
     expect(find.textContaining('Aucun jour rouge'), findsNothing);
   });
 
+  testWidgets('verdict sur un an contraire au tableau : dit et chiffré', (
+    tester,
+  ) async {
+    // Le cas d'un client : Heures creuses moins chère sur 12 jours de
+    // décembre, Tempo choisi par la box sur un an.
+    Future<void> pumpTariffs(String cheapest, {String extra = ''}) => _pump(
+      tester,
+      const EnergyExtras().withAdvice(
+        BoxAdvice.parse(
+          '{"at":1,"alerts":[],"tariffs":{"current":"tempo","days":12,'
+          '"offPeakShare":0.33,"offPeakSource":"index","redDays":2,'
+          '"whiteDays":4,"colorsKnown":12,"gridFrom":"2026-08-01",'
+          '"period":[{"option":"offPeak","kva":18,"energy":180,"subscription":11},'
+          '{"option":"tempo","kva":18,"energy":207,"subscription":11}],'
+          '"year":[{"option":"offPeak","kva":18,"energy":5600,"subscription":330},'
+          '{"option":"tempo","kva":18,"energy":5300,"subscription":330}],'
+          '"cheapest":"$cheapest",$extra"text":"Au tarif réglementé, votre option '
+          'actuelle (Tempo) est la moins chère pour votre consommation."}}',
+        ),
+      ),
+      subscribedA: 90,
+    );
+
+    await pumpTariffs('tempo');
+    await tester.scrollUntilVisible(
+      find.textContaining('Ce verdict porte sur un an'),
+      200,
+    );
+    final line =
+        tester
+            .widget<Text>(find.textContaining('Ce verdict porte sur un an'))
+            .data!;
+    expect(
+      line,
+      contains(
+        'Tempo ≈ ${tvNumber(5630)} €, Heures creuses ≈ ${tvNumber(5930)} €',
+      ),
+    );
+    expect(line, contains('Sur ces 12 jours, Heures creuses coûte 27,00 €'));
+    expect(line, contains('jours rouges'));
+    expect(tester.takeException(), isNull);
+
+    // Le même gagnant des deux côtés : rien à ajouter.
+    await pumpTariffs('offPeak');
+    expect(find.textContaining('Ce verdict porte sur un an'), findsNothing);
+
+    // Box v3.5 : sa phrase le dit déjà, rien n'est répété.
+    await pumpTariffs('tempo', extra: '"cheapestPeriod":"offPeak",');
+    expect(find.textContaining('Ce verdict porte sur un an'), findsNothing);
+  });
+
   testWidgets('triphasé : une barre par phase, avec sa date', (tester) async {
     await _pump(
       tester,
@@ -167,7 +219,9 @@ void main() {
     final meters = tester.widgetList<PanelPeakMeter>(
       find.byType(PanelPeakMeter),
     );
-    expect([for (final m in meters) m.uncertain], [true, false]);
+    // La phase 3, sans pic connu, reste affichée.
+    expect(find.text('Phase 3 : pas encore de pic mesuré'), findsOneWidget);
+    expect([for (final m in meters) m.uncertain], [true, false, false]);
     expect(tester.takeException(), isNull);
   });
 

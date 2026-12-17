@@ -242,13 +242,16 @@ void main() {
       expect(b.cutRisk!.ratio, 0.74);
     });
 
-    test('une réponse complète garde la source, et l\'enregistrement aussi', () {
-      final live = BoxAdvice.parse(_full)!.withWeather('{"at":2,$risk}');
-      final next = BoxAdvice.parse(_full)!.following(live);
-      expect(next.liveRisk, isTrue);
-      expect(BoxAdvice.parse(_full)!.following(null).liveRisk, isFalse);
-      expect(BoxAdvice.fromJson(live.toJson())!.liveRisk, isTrue);
-    });
+    test(
+      'une réponse complète garde la source, et l\'enregistrement aussi',
+      () {
+        final live = BoxAdvice.parse(_full)!.withWeather('{"at":2,$risk}');
+        final next = BoxAdvice.parse(_full)!.following(live);
+        expect(next.liveRisk, isTrue);
+        expect(BoxAdvice.parse(_full)!.following(null).liveRisk, isFalse);
+        expect(BoxAdvice.fromJson(live.toJson())!.liveRisk, isTrue);
+      },
+    );
 
     test('souvent ou parfois, pics par phase, abonnement non saisi', () {
       final body = jsonDecode(_full) as Map<String, dynamic>;
@@ -361,5 +364,41 @@ void main() {
       expect(weather.pricePerKWh, 0.7295);
       expect(EnergyAdvice.baseLoad(snapshot, extras)!.watts, 500);
     });
+  });
+
+  test('plancher : la dernière heure de la box ne compte pas', () {
+    // Le cas d'un client : à 20 h 20, l'heure de 19 h, pas encore
+    // complète dans l'archive, donnait 437 W au lieu d'environ 900.
+    String advice(int lastWh, int hour, int w) =>
+        '{"at":1,"alerts":[],"baseLoad":{"w":$w,"hour":$hour,"eurYear":981,'
+        '"hours":[[14,1200,0],[15,950,0],[16,910,0],[17,1400,0],[18,1500,0],'
+        '[19,$lastWh,0]],"text":"Même au plus calme, la maison consomme $w W : '
+        'frigo, box internet, veilles... Sur un an, cela fait 3828 kWh."}}';
+    final snapshot = _snapshot();
+
+    final fixed =
+        EnergyAdvice.baseLoad(
+          snapshot,
+          const EnergyExtras().withAdvice(
+            BoxAdvice.parse(advice(437, 19, 437)),
+          ),
+        )!;
+    expect(fixed.watts, 910);
+    expect(fixed.hour, 16);
+    expect(fixed.yearlyEur, closeTo(981 * 910 / 437, 0.01));
+    expect(fixed.text, contains('consomme 910 W'));
+    expect(fixed.text, contains('7972 kWh'));
+    expect(fixed.hours, hasLength(6));
+
+    // Une autre heure choisie par la box : sa réponse telle quelle.
+    final kept =
+        EnergyAdvice.baseLoad(
+          snapshot,
+          const EnergyExtras().withAdvice(
+            BoxAdvice.parse(advice(1000, 16, 910)),
+          ),
+        )!;
+    expect(kept.watts, 910);
+    expect(kept.yearlyEur, 981);
   });
 }

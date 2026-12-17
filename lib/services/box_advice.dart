@@ -306,6 +306,8 @@ class BoxAdvice {
         period: period,
         year: year,
         cheapestOption: TariffOption.values.asNameMap()['${t['cheapest']}'],
+        cheapestPeriod:
+            TariffOption.values.asNameMap()['${t['cheapestPeriod']}'],
         savingYear: _num(t['savingYear']),
         text: _text(t['text']),
         colorsKnown: _int(t['colorsKnown']),

@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:collection';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
@@ -516,6 +518,15 @@ class _WebViewDeviceScreenState extends State<WebViewDeviceScreen> {
         domStorageEnabled: true,
         cacheMode: CacheMode.LOAD_DEFAULT,
       ),
+      // Les exports de la box (CSV de l'historique) sont des liens blob:,
+      // révoqués une seconde après le clic : trop tôt pour que l'application
+      // les relise. La révocation est donc retardée d'une minute.
+      initialUserScripts: UnmodifiableListView([
+        UserScript(
+          source: _deferBlobRevoke,
+          injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START,
+        ),
+      ]),
       onWebViewCreated: (controller) {
         _controller = controller;
       },
@@ -637,23 +648,91 @@ class _WebViewDeviceScreenState extends State<WebViewDeviceScreen> {
     );
   }
 
+  /// Injecté dans chaque page : retarde la révocation des liens blob:, et
+  /// retient le nom de fichier (`a.download`) que la page donne à chacun,
+  /// qu'Android ne transmet pas pour un blob.
+  static const _deferBlobRevoke = '''
+(function () {
+  var revoke = URL.revokeObjectURL.bind(URL);
+  URL.revokeObjectURL = function (u) {
+    setTimeout(function () { revoke(u); }, 60000);
+  };
+  window.__lxDownloadNames = {};
+  var click = HTMLAnchorElement.prototype.click;
+  HTMLAnchorElement.prototype.click = function () {
+    if (this.download && this.href) window.__lxDownloadNames[this.href] = this.download;
+    return click.apply(this, arguments);
+  };
+})();
+''';
+
+  /// Le nom que la page a donné au lien [url], s'il est connu.
+  Future<String?> _pageFileName(String url) async {
+    try {
+      final result = await _controller?.callAsyncJavaScript(
+        functionBody: 'return (window.__lxDownloadNames || {})[url] || null;',
+        arguments: {'url': url},
+      );
+      final name = result?.value;
+      if (name is! String) return null;
+      // Un nom de fichier, jamais un chemin.
+      final clean = name.split(RegExp(r'[/\\]')).last.trim();
+      return clean.isEmpty ? null : clean;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Le contenu d'un lien blob: ou data:, lu dans la page qui l'a créé :
+  /// hors de la WebView, ces adresses ne mènent nulle part.
+  Future<List<int>> _pageBytes(String url) async {
+    if (url.startsWith('data:')) {
+      return UriData.parse(url).contentAsBytes();
+    }
+    final result = await _controller?.callAsyncJavaScript(
+      functionBody: '''
+        const blob = await (await fetch(url)).blob();
+        return await new Promise((ok, ko) => {
+          const reader = new FileReader();
+          reader.onload = () => ok(reader.result);
+          reader.onerror = () => ko(String(reader.error));
+          reader.readAsDataURL(blob);
+        });
+      ''',
+      arguments: {'url': url},
+    );
+    final value = result?.value;
+    if (result?.error != null || value is! String || !value.contains(',')) {
+      throw Exception(result?.error ?? 'fichier illisible');
+    }
+    return base64Decode(value.substring(value.indexOf(',') + 1));
+  }
+
   Future<void> _handleDownload(DownloadStartRequest request) async {
     final url = request.url.toString();
-    final suggestedName = request.suggestedFilename ?? url.split('/').last.split('?').first;
+    final inPage = url.startsWith('blob:') || url.startsWith('data:');
+    final suggestedName =
+        (inPage ? await _pageFileName(url) : null) ??
+        request.suggestedFilename ??
+        (inPage ? '' : url.split('/').last.split('?').first);
     final filename = suggestedName.isNotEmpty ? suggestedName : 'export.csv';
 
     print('[DOWNLOAD] $filename from $url');
 
     try {
-      final client = HttpClient();
-      final req = await client.getUrl(Uri.parse(url));
-      final response = await req.close();
-
-      final bytes = <int>[];
-      await for (final chunk in response) {
-        bytes.addAll(chunk);
+      final List<int> bytes;
+      if (inPage) {
+        bytes = await _pageBytes(url);
+      } else {
+        final client = HttpClient();
+        final req = await client.getUrl(Uri.parse(url));
+        final response = await req.close();
+        bytes = [];
+        await for (final chunk in response) {
+          bytes.addAll(chunk);
+        }
+        client.close();
       }
-      client.close();
 
       final savedPath = await FilePicker.platform.saveFile(
         dialogTitle: 'Enregistrer le fichier',
