@@ -107,3 +107,5 @@ flutter test
 ## 📄 Licence
 
 Ce projet est sous licence MIT : voir [LICENSE](LICENSE).
+
+L'utilisation de l'application est encadrée par ses [conditions d'utilisation](CONDITIONS_UTILISATION.md).
