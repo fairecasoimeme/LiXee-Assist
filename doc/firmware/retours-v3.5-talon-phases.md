@@ -106,6 +106,55 @@ jamais. Les `vaLk` relevés sont donc trop bas, ou absents.
 **Côté application (1.1.7).** Une phase absente n'est plus cachée : la
 carte affiche « Phase 3 : pas encore de pic mesuré ».
 
+### 3 bis. Conséquence : « encore 6 jours avec le nouveau calcul » ne bouge plus
+
+**Symptôme (même client, signalé le 17/12).** Depuis plusieurs jours, la carte
+Abonnement affiche toujours le texte de la box : « Les mesures d'avant la mise
+à jour surestimaient vos plus forts appels : encore 6 jours avec le nouveau
+calcul pour juger l'abonnement. » Le compte à rebours ne descend pas. La
+capture montre encore « Phase 1 : 0,8 kVA · le 14/12 », « Phase 2 : 0,8 kVA ·
+le 14/12 », pas de phase 3.
+
+**Cause, d'après le code de `lixee-box_v3.5`.**
+- `subscription_json()` (energy_advice.cpp) : `pending = known_obs < 7 && …`.
+  Le texte écrit `7 - known_obs`. « Encore 6 jours » veut dire
+  `known_obs = 1`.
+- `known_obs` est le plus grand `observedDays` de `frequency`. Ce bloc est
+  rempli par `freq_json(root, "frequency", false)` (power_stats.cpp).
+- Dans `freq_json`, un jour ne compte que s'il est « connu ». Il faut qu'au
+  moins une phase ait `day_linky(d, c) >= 0`.
+- En historique triphasé, `day_linky()` rend `d->ch[c].vaLk`. Cette valeur
+  reste à -1 tant que le filtre du Linky de la phase n'a rien donné, c'est-à-dire
+  tant que `lkPending` n'a jamais été > 0 après `PS_LK_WARM_S`.
+- Le filtre par phase est nourri par `lk_feed()`. Celui-ci n'est appelé que si
+  IINST1..3 ont moins de `PS_HIST_SHARE_MS`. La série est rompue au-delà de
+  `PS_MAX_GAP_MS` sans échantillon, et la chauffe de 300 s repart de zéro.
+
+Si les intensités arrivent rarement (point 3), le filtre ne chauffe presque
+jamais. Les jours restent « inconnus » et `known_obs` reste à 1, quel que
+soit le nombre de jours écoulés depuis la mise à jour. Le verdict reste
+suspendu indéfiniment, sans verdict ni conseil de baisse.
+
+**À vérifier.** Dans `/api/power/summary` de cette box :
+`frequency.*.observedDays` (attendu : 1), `frequencyAll.*.observedDays`,
+et, pour chaque jour depuis la mise à jour, `vaLinky` par phase et
+`measuredMin`.
+
+**Proposition.**
+- Corriger d'abord l'alimentation du filtre par phase (point 3).
+- Ne pas faire dépendre le compte des jours du seul filtre. Un jour créé avec
+  le calcul actuel (`pc == PS_PHASE_CALC`) et observé au moins
+  `PS_OBSERVED_MIN` minutes devrait compter dans `observedDays`. Pour le
+  juger, prendre `vaLk` s'il existe, sinon `va1m` de ce même jour : déjà
+  mesuré avec le calcul v2, il n'est pas surestimé comme celui des anciens
+  jours.
+- Borner l'attente. Après 7 jours depuis la mise à jour sans 7 jours
+  connus, ne plus annoncer « encore N jours ». Le texte pourrait dire que la
+  box ne parvient pas à mesurer les pics par phase.
+
+**Côté application.** Rien à corriger : le kiosque affiche le texte et
+`pending` tels que la box les rend.
+
 ## 4. Suite de `retours-v3.5-risque-tarifs.md`
 
 Ce que la branche `lixee-box_v3.5` a déjà repris, d'après le code :
