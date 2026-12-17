@@ -102,6 +102,10 @@ enum OffPeakSource {
   /// Supposée de 22 h à 6 h sur les dernières 24 heures (contrat Base) :
   /// la box ne garde pas l'heure de la consommation au-delà.
   assumed,
+
+  /// Mesurée de 22 h à 6 h, jour par jour, sur l'archive horaire de la box
+  /// (v3.3).
+  hours,
 }
 
 /// La comparaison : les options sur les jours relevés, et sur un an.
@@ -126,7 +130,36 @@ class TariffComparison {
   final List<OptionCost> period;
   final List<OptionCost> year;
 
+  /// Calculé par la box (v3.3) : l'option la moins chère, choisie sur
+  /// l'estimation annuelle, l'économie par an si ce n'est pas l'option
+  /// actuelle, et sa phrase.
+  final TariffOption? cheapestOption;
+  final double? savingYear;
+
+  /// La moins chère sur les seuls jours relevés (box v3.5) : quand elle
+  /// diffère de [cheapestOption], la phrase de la box le dit déjà.
+  final TariffOption? cheapestPeriod;
+  final String? text;
+
+  /// Jours dont la box connaît la couleur Tempo, et si l'estimation sur un
+  /// an suit la dernière saison réelle.
+  final int? colorsKnown;
+  final bool seasonMeasured;
+
+  /// Date de la grille du Tarif Bleu qu'elle applique, et si elle a plus
+  /// de sept mois.
+  final DateTime? gridFrom;
+  final bool gridOutdated;
+
   const TariffComparison({
+    this.cheapestOption,
+    this.cheapestPeriod,
+    this.savingYear,
+    this.text,
+    this.colorsKnown,
+    this.seasonMeasured = false,
+    this.gridFrom,
+    this.gridOutdated = false,
     required this.current,
     required this.days,
     required this.offPeakShare,
@@ -137,11 +170,30 @@ class TariffComparison {
     required this.year,
   });
 
+  /// La box choisit sur un an : l'été, Tempo paraîtrait toujours gagnant
+  /// sur la seule période.
   OptionCost get cheapest =>
+      (cheapestOption == null ? null : costOf(cheapestOption!)) ??
       period.reduce((a, b) => b.totalEur < a.totalEur ? b : a);
 
   OptionCost? costOf(TariffOption option, {bool yearly = false}) =>
       (yearly ? year : period).where((c) => c.option == option).firstOrNull;
+}
+
+/// Ce que les [days] derniers jours complets ont coûté aux prix saisis dans
+/// la box, pour le montrer à côté d'une comparaison sur ces mêmes jours : la
+/// box (v3.3) compare les jours de son archive, parfois moins nombreux que
+/// ceux de l'historique, et parfois un ou deux de plus. Le nombre de jours
+/// réellement comptés est rendu avec le montant ; `null` sans prix.
+({int days, double eur})? paidOver(List<DailySample> daily, int days) {
+  // Le dernier jour, aujourd'hui, est incomplet.
+  final complete = daily.length - 1;
+  final count = days < complete ? days : complete;
+  if (count <= 0) return null;
+  final eur = daily
+      .sublist(complete - count, complete)
+      .fold<double>(0, (sum, d) => sum + d.costEur);
+  return eur > 0 ? (days: count, eur: eur) : null;
 }
 
 /// Compare les options du tarif réglementé sur la consommation réelle de

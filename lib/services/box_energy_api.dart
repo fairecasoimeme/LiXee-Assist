@@ -182,6 +182,9 @@ class ApiShedding {
   final int? minuteLoadPercent;
   final List<({String ieee, String name, bool cut})> devices;
 
+  /// Les paliers (v3.4) ; `null` si la box n'en a pas.
+  final SheddingPlan? plan;
+
   const ApiShedding({
     required this.active,
     this.since,
@@ -190,6 +193,7 @@ class ApiShedding {
     this.minuteVA,
     this.minuteLoadPercent,
     this.devices = const [],
+    this.plan,
   });
 
   static ApiShedding? parse(String body) {
@@ -206,6 +210,7 @@ class ApiShedding {
     }
 
     return ApiShedding(
+      plan: SheddingPlan.parse(decoded),
       active: decoded['active'] as bool,
       since: text(decoded['since']),
       lastEnd: text(decoded['lastEnd']),
@@ -232,8 +237,124 @@ class ApiShedding {
   }
 }
 
+/// Un palier du délestage : une prise, la borne, le routeur solaire ou les
+/// thermostats, et ce que la box en fait, en clair.
+typedef SheddingTier =
+    ({String type, String name, String? action, bool applied, int? watts});
+
+/// Un délestage passé ; [end] est `null` s'il est en cours. [avoided] : la
+/// box a agi avant que le compteur ne signale le dépassement, et il ne l'a
+/// pas signalé ensuite.
+typedef SheddingEvent = ({DateTime start, DateTime? end, bool avoided});
+
+/// Le délestage par paliers (v3.4), appliqués dans l'ordre.
+class SheddingPlan {
+  /// Les champs utiles de la réponse, gardés tels quels d'un lancement à
+  /// l'autre.
+  final Map<String, dynamic> raw;
+  final List<SheddingTier> tiers;
+
+  /// Ce qui déclenche : `linky` (le filtre du compteur), `meter` (son
+  /// signal de dépassement) ou `minute` (la charge de la minute).
+  final String? trigger;
+  final int? linkyPercent;
+  final int? anticipationPercent;
+
+  /// Où en est le filtre du Linky, en % du seuil de coupure.
+  final int? cutPercent;
+  final int? cutVA;
+  final List<SheddingEvent> log;
+
+  /// Délestages du mois en cours, et ceux qui ont devancé le compteur.
+  final int? monthCount;
+  final int? monthAvoided;
+
+  const SheddingPlan._({
+    required this.raw,
+    required this.tiers,
+    this.trigger,
+    this.linkyPercent,
+    this.anticipationPercent,
+    this.cutPercent,
+    this.cutVA,
+    this.log = const [],
+    this.monthCount,
+    this.monthAvoided,
+  });
+
+  static SheddingPlan? parse(Map json) {
+    final list = json['tiers'];
+    if (list is! List) return null;
+    int? positive(Object? raw) => switch (_int(raw)) {
+      final v? when v >= 0 => v,
+      _ => null,
+    };
+    DateTime? epoch(Object? raw) => switch (_int(raw)) {
+      final s? when s > 0 => DateTime.fromMillisecondsSinceEpoch(s * 1000),
+      _ => null,
+    };
+    String? text(Object? raw) {
+      final s = raw is String ? raw.trim() : '';
+      return s.isEmpty ? null : s;
+    }
+
+    final month = json['month'] is Map ? json['month'] as Map : const {};
+    final trigger = text(json['trigger']);
+    return SheddingPlan._(
+      raw: {
+        for (final key in const [
+          'tiers',
+          'trigger',
+          'linkyPercent',
+          'anticipationPercent',
+          'cutPercent',
+          'cutVA',
+          'log',
+          'month',
+        ])
+          if (json[key] != null) key: json[key],
+      },
+      tiers: [
+        for (final t in list)
+          if (t is Map)
+            if (text(t['name']) ?? text(t['action']) case final name?)
+              (
+                type: '${t['type']}',
+                name: name,
+                action: text(t['name']) == null ? null : text(t['action']),
+                applied: t['applied'] == true,
+                watts: positive(t['w']),
+              ),
+      ],
+      trigger: trigger,
+      linkyPercent: positive(json['linkyPercent']),
+      anticipationPercent: positive(json['anticipationPercent']),
+      cutPercent: positive(json['cutPercent']),
+      cutVA: positive(json['cutVA']),
+      log: [
+        for (final e in json['log'] is List ? json['log'] as List : const [])
+          if (e is Map)
+            if (epoch(e['start']) case final start?)
+              (
+                start: start,
+                end: epoch(e['end']),
+                avoided: e['avoided'] == true,
+              ),
+      ],
+      monthCount: positive(month['count']),
+      monthAvoided: positive(month['avoided']),
+    );
+  }
+}
+
 /// Fréquence à laquelle une tranche de puissance est atteinte.
 enum PeakRate { daily, weekly, monthly, rare, never, unknown }
+
+/// Le plus fort appel d'une phase, en VA sur une minute, et quand : un jour
+/// (« 2026-10-12 ») ou, s'il est plus ancien, un mois (« 2026-01 »).
+/// [legacy] : calculé comme avant la v3.4 en historique triphasé, et
+/// peut-être surestimé.
+typedef PhasePeak = ({int phase, int va, String? when, bool legacy});
 
 /// `GET /api/power/summary` : de quoi juger l'abonnement.
 class PowerSummary {
@@ -260,7 +381,32 @@ class PowerSummary {
   final bool threePhase;
   final int? worstPhaseVa1m;
 
+  /// Les pics sont-ils ceux du filtre du Linky (`vaLinky`), sur lequel il
+  /// coupe, et non la moyenne sur une minute ? Ils remplacent alors, ici,
+  /// [worstVa1m], [worstPhaseVa1m] et [phasePeaks].
+  final bool linky;
+
+  /// Puissance au-delà de laquelle le Linky coupe si elle est tenue
+  /// plusieurs minutes : 1,3 fois l'abonnement.
+  final int? cutVA;
+
+  /// Transition vers le filtre du Linky : jours déjà jugés ainsi, fréquences
+  /// anciens jours compris, et plus fort appel des mois restés à l'ancien
+  /// calcul, surestimé. Ils ne servent qu'à être prudent.
+  final int? judgedDays;
+  final Map<int, PeakRate> ratesAll;
+  final int? oldPeakVA;
+
+  /// Le pire de chaque phase, en triphasé.
+  final List<PhasePeak> phasePeaks;
+
   const PowerSummary({
+    this.phasePeaks = const [],
+    this.linky = false,
+    this.cutVA,
+    this.judgedDays,
+    this.ratesAll = const {},
+    this.oldPeakVA,
     required this.subscribedVA,
     this.worstVa1m,
     this.worstVa10m,
@@ -283,6 +429,22 @@ class PowerSummary {
     if (days30Over80 != null) 'days30Over80': days30Over80,
     if (threePhase) 'threePhase': true,
     if (worstPhaseVa1m != null) 'phaseVa1m': worstPhaseVa1m,
+    if (linky) 'linky': true,
+    if (cutVA != null) 'cutVA': cutVA,
+    if (judgedDays != null) 'judgedDays': judgedDays,
+    if (ratesAll.isNotEmpty)
+      'ratesAll': {for (final e in ratesAll.entries) '${e.key}': e.value.name},
+    if (oldPeakVA != null) 'oldPeakVA': oldPeakVA,
+    if (phasePeaks.isNotEmpty)
+      'phasePeaks': [
+        for (final p in phasePeaks)
+          {
+            'p': p.phase,
+            'va': p.va,
+            if (p.when != null) 'at': p.when,
+            if (p.legacy) 'legacy': true,
+          },
+      ],
   };
 
   factory PowerSummary.fromJson(Map<String, dynamic> json) => PowerSummary(
@@ -293,6 +455,21 @@ class PowerSummary {
     days30Over80: json['days30Over80'] as int?,
     threePhase: json['threePhase'] == true,
     worstPhaseVa1m: json['phaseVa1m'] as int?,
+    linky: json['linky'] == true,
+    cutVA: json['cutVA'] as int?,
+    judgedDays: json['judgedDays'] as int?,
+    ratesAll: _rates(json['ratesAll']),
+    oldPeakVA: json['oldPeakVA'] as int?,
+    phasePeaks: [
+      for (final p in (json['phasePeaks'] as List? ?? const []))
+        if (p is Map)
+          (
+            phase: p['p'] as int? ?? 0,
+            va: p['va'] as int? ?? 0,
+            when: p['at'] as String?,
+            legacy: p['legacy'] == true,
+          ),
+    ],
     rates: {
       for (final MapEntry(:key, :value)
           in (json['rates'] as Map? ?? const {}).entries)
@@ -300,6 +477,21 @@ class PowerSummary {
           band: PeakRate.values.asNameMap()['$value'] ?? PeakRate.unknown,
     },
   );
+
+  static Map<int, PeakRate> _rates(Object? raw) => {
+    for (final MapEntry(:key, :value) in (raw is Map ? raw : const {}).entries)
+      if (int.tryParse('$key') case final band?)
+        band:
+            PeakRate.values.asNameMap()[value is Map
+                ? '${value['rate']}'
+                : '$value'] ??
+            PeakRate.unknown,
+  };
+
+  /// Le plus grand nombre de jours observés d'une table de fréquences.
+  static int _observed(Object? raw) => (raw is Map ? raw : const {}).values
+      .map((v) => v is Map ? _int(v['observedDays']) ?? 0 : 0)
+      .fold(0, (a, b) => b > a ? b : a);
 
   static PowerSummary? parse(String body) {
     final Object? decoded;
@@ -331,24 +523,42 @@ class PowerSummary {
     }
 
     // Triphasé : le pire de chaque phase, sur 90 jours et par mois.
-    int? worstPhase(String field) {
-      int? best;
-      void take(Object? phases) {
-        for (final p in (phases is List ? phases : const [])) {
+    List<PhasePeak> worstPhases(String field) {
+      final best = <int, PhasePeak>{};
+      void take(Object? phases, [Map? month]) {
+        for (final (i, p) in (phases is List ? phases : const []).indexed) {
           if (p is! Map) continue;
           final raw = p[field];
           final v = _int(raw is Map ? raw['va'] : raw);
-          if (v != null && v > 0 && (best == null || v > best!)) best = v;
+          if (v == null || v <= 0) continue;
+          final phase = _int(p['phase']) ?? i + 1;
+          if (v <= (best[phase]?.va ?? 0)) continue;
+          best[phase] = (
+            phase: phase,
+            va: v,
+            when: (raw is Map ? raw['date'] : month?['month'])?.toString(),
+            legacy:
+                raw is Map
+                    ? raw['legacy'] == true
+                    : month?['phasesLegacy'] == true,
+          );
         }
       }
 
       final w = root['worst'];
       if (w is Map) take(w['phases']);
       for (final m in (root['months'] as List? ?? const [])) {
-        if (m is Map) take(m['phases']);
+        if (m is Map) take(m['phases'], m);
       }
-      return best;
+      return best.values.toList()..sort((a, b) => a.phase.compareTo(b.phase));
     }
+
+    // Une box qui juge au sens du Linky ne se rabat jamais sur la minute :
+    // sans valeur encore, le pic est inconnu.
+    final linky = root['frequencyValue'] == 'vaLinky';
+    final judged = linky ? 'vaLinky' : 'va1m';
+    final phasePeaks =
+        root['triphase'] == true ? worstPhases(judged) : const <PhasePeak>[];
 
     var observed = 0;
     int? days30Over80;
@@ -366,15 +576,45 @@ class PowerSummary {
       }
     }
 
+    // Les mois sans valeur au sens du Linky gardent leur moyenne sur une
+    // minute, par phase en triphasé.
+    int? oldPeak;
+    if (linky) {
+      final tri = root['triphase'] == true;
+      for (final m in (root['months'] as List? ?? const [])) {
+        if (m is! Map) continue;
+        final rows =
+            tri && m['phases'] is List
+                ? (m['phases'] as List).whereType<Map>()
+                : [m];
+        for (final row in rows) {
+          if (row['vaLinky'] != null) continue;
+          final v = _int(row['va1m']) ?? 0;
+          if (v > (oldPeak ?? 0)) oldPeak = v;
+        }
+      }
+    }
+    final all = linky ? root['frequencyAll'] : null;
+    final allDays = _observed(all);
+
     return PowerSummary(
       subscribedVA: subscribed,
-      worstVa1m: worst('va1m'),
+      judgedDays: linky ? observed : null,
+      ratesAll: _rates(all),
+      oldPeakVA: oldPeak,
+      linky: linky,
+      cutVA: _int(root['cutVA']),
+      worstVa1m: worst(judged),
       worstVa10m: worst('va10m'),
-      observedDays: observed,
+      observedDays: allDays > observed ? allDays : observed,
       rates: rates,
       days30Over80: days30Over80,
       threePhase: root['triphase'] == true,
-      worstPhaseVa1m: root['triphase'] == true ? worstPhase('va1m') : null,
+      worstPhaseVa1m:
+          phasePeaks.isEmpty
+              ? null
+              : phasePeaks.map((p) => p.va).reduce((a, b) => b > a ? b : a),
+      phasePeaks: phasePeaks,
     );
   }
 }

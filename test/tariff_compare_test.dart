@@ -159,4 +159,28 @@ void main() {
     expect(TempoCalendar.seasonOf(DateTime(2026, 10, 15)), '2026-2027');
     expect(TempoCalendar.seasonOf(DateTime(2026, 3, 1)), '2025-2026');
   });
+
+  group('montant aux prix saisis', () {
+    final daily = [
+      for (var d = 1; d <= 5; d++) DailySample(d, 11, 1000, d.toDouble()),
+    ];
+
+    test('les mêmes derniers jours complets que la comparaison', () {
+      // Le 5, aujourd'hui, est écarté : 3 € le 3 novembre, 4 € le 4.
+      expect(paidOver(daily, 2), (days: 2, eur: 7.0));
+    });
+
+    test('un historique plus court dit son nombre de jours', () {
+      expect(paidOver(daily, 31), (days: 4, eur: 10.0));
+    });
+
+    test('sans prix ni historique, rien', () {
+      expect(paidOver(const [], 7), isNull);
+      expect(paidOver(const [DailySample(1, 11, 10)], 7), isNull);
+      expect(
+        paidOver(const [DailySample(1, 11, 10), DailySample(2, 11, 10)], 7),
+        isNull,
+      );
+    });
+  });
 }

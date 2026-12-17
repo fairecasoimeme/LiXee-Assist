@@ -453,11 +453,36 @@ class LinkySnapshot {
   /// Puissance de chaque phase, en triphasé seulement.
   static List<int> _phases(Map<String, dynamic> json) {
     if (!_isThreePhase(json)) return const [];
+    if (_asInt(json[LinkyKeys.linkyMode]) == 2) return _historicPhases(json);
     return [
       _asInt(json[LinkyKeys.apparentPower]) ?? 0,
       _asInt(json[LinkyKeys.phase2Power]) ?? 0,
       _asInt(json[LinkyKeys.phase3Power]) ?? 0,
     ];
+  }
+
+  /// Historique triphasé : le compteur ne donne que la puissance totale
+  /// (PAPP) et l'intensité de chaque phase. Comme la box (v3.3), PAPP est
+  /// répartie au prorata des intensités, à parts égales si elles sont
+  /// nulles ; sans PAPP, 200 VA par ampère. Vide sans intensités : le total
+  /// seul est alors montré.
+  static List<int> _historicPhases(Map<String, dynamic> json) {
+    final known = [
+      for (final key in const [
+        LinkyKeys.current,
+        LinkyKeys.phase2Current,
+        LinkyKeys.phase3Current,
+      ])
+        _asInt(json[key]),
+    ];
+    if (known.every((a) => a == null)) return const [];
+    final amps = [for (final a in known) a == null || a < 0 ? 0 : a];
+    final total = _asInt(json[LinkyKeys.apparentPower]);
+    if (total == null) return [for (final a in amps) a * 200];
+    final sum = amps.fold<int>(0, (s, a) => s + a);
+    final one = sum > 0 ? total * amps[0] ~/ sum : total ~/ 3;
+    final two = sum > 0 ? total * amps[1] ~/ sum : total ~/ 3;
+    return [one, two, total - one - two];
   }
 
   /// Puissance apparente totale : la somme des phases en triphasé.

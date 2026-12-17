@@ -1,0 +1,5 @@
+• L'export CSV de l'historique de la box fonctionne dans l'application.
+• Comparaison des tarifs : on sait quand le verdict porte sur un an et diffère des jours affichés.
+• Consommation de fond : la dernière heure, encore incomplète sur la box, ne fausse plus le calcul.
+• Triphasé : une phase sans pic connu reste affichée.
+• Kiosque : libellés des graphes et âge du relevé plus lisibles.

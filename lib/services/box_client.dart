@@ -85,6 +85,14 @@ class BoxRoute {
     required this.source,
     required this.timeout,
   });
+
+  /// La même voie, pour une requête plus longue que les autres.
+  BoxRoute withTimeout(Duration timeout) => BoxRoute(
+    baseUrl: baseUrl,
+    device: device,
+    source: source,
+    timeout: timeout,
+  );
 }
 
 /// Transport HTTP vers une LiXee-Box, indifférent à ce qu'on lui demande.
@@ -146,13 +154,13 @@ class BoxClient {
   /// mémoriser le choix, la seconde à émettre les requêtes.
   static Stream<(String, BoxRoute)> routes(
     BoxDevice device, {
-    Future<String?> Function(String deviceName)? mdnsResolver,
+    Future<String?> Function(String hostname)? mdnsResolver,
     Duration localTimeout = defaultLocalTimeout,
     Duration remoteTimeout = defaultRemoteTimeout,
   }) async* {
     await _recall(device);
     for (final candidate in _orderedCandidates(device)) {
-      final baseUrl = await _resolve(candidate, device.name, mdnsResolver);
+      final baseUrl = await _resolve(candidate, mdnsResolver);
       if (baseUrl == null) continue;
 
       final source = classify(baseUrl);
@@ -352,9 +360,17 @@ class BoxClient {
     return candidates;
   }
 
+  /// Le hostname d'une adresse en `.local`, ou `null`. C'est lui que la box
+  /// annonce sur le réseau : son nom dans l'application n'est qu'un libellé.
+  static String? mdnsName(String url) {
+    final full = url.startsWith('http') ? url : 'http://$url';
+    final host = Uri.tryParse(full)?.host ?? '';
+    if (!host.endsWith('.local')) return null;
+    return host.substring(0, host.length - '.local'.length);
+  }
+
   static Future<String?> _resolve(
     String candidate,
-    String deviceName,
     Future<String?> Function(String)? mdnsResolver,
   ) async {
     var url = candidate.trim();
@@ -364,9 +380,9 @@ class BoxClient {
       url = url.substring(0, url.length - 1);
     }
 
-    final host = Uri.tryParse(url)?.host ?? '';
-    if (host.endsWith('.local') && mdnsResolver != null) {
-      final ip = await mdnsResolver(deviceName);
+    final hostname = mdnsName(url);
+    if (hostname != null && mdnsResolver != null) {
+      final ip = await mdnsResolver(hostname);
       return ip == null ? null : 'http://$ip';
     }
     return url;
