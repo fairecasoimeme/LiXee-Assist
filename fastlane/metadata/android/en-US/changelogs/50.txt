@@ -1,0 +1,5 @@
+• The box's history CSV export now works in the app.
+• Tariff comparison: says when the verdict is yearly and differs from the days shown.
+• Base load: the last hour, still incomplete on the box, no longer skews it.
+• Three-phase: a phase with no known peak stays visible.
+• Kiosk: chart labels and reading age easier to read.
