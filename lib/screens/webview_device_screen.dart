@@ -526,9 +526,29 @@ class _WebViewDeviceScreenState extends State<WebViewDeviceScreen> {
           source: _deferBlobRevoke,
           injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START,
         ),
+        if (Platform.isIOS)
+          UserScript(
+            source: _iosDownloadFlag,
+            injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START,
+          ),
       ]),
       onWebViewCreated: (controller) {
         _controller = controller;
+        if (Platform.isIOS) {
+          controller.addJavaScriptHandler(
+            handlerName: 'lxDownload',
+            callback: (args) {
+              final url = args.isNotEmpty ? '${args[0]}' : '';
+              if (url.isEmpty) return null;
+              _handleDownload(DownloadStartRequest(
+                url: WebUri(url),
+                contentLength: -1,
+                suggestedFilename: args.length > 1 ? '${args[1]}' : null,
+              ));
+              return null;
+            },
+          );
+        }
       },
       onLoadStart: (controller, url) {
         if (mounted) {
@@ -658,13 +678,34 @@ class _WebViewDeviceScreenState extends State<WebViewDeviceScreen> {
     setTimeout(function () { revoke(u); }, 60000);
   };
   window.__lxDownloadNames = {};
+  // iOS affiche un CSV au lieu de le télécharger : le lien y est confié à
+  // l'application, qui l'enregistre elle-même (voir _iosDownloadFlag).
+  function handOver(a) {
+    if (!window.__lxInterceptDownloads || !window.flutter_inappwebview) return false;
+    if (!a.download || !/^(blob|data):/.test(a.href)) return false;
+    window.flutter_inappwebview.callHandler('lxDownload', a.href, a.download);
+    return true;
+  }
   var click = HTMLAnchorElement.prototype.click;
   HTMLAnchorElement.prototype.click = function () {
     if (this.download && this.href) window.__lxDownloadNames[this.href] = this.download;
+    if (handOver(this)) return;
     return click.apply(this, arguments);
   };
+  document.addEventListener('click', function (e) {
+    var a = e.target && e.target.closest ? e.target.closest('a[download]') : null;
+    if (!a) return;
+    window.__lxDownloadNames[a.href] = a.download;
+    if (handOver(a)) e.preventDefault();
+  }, true);
 })();
 ''';
+
+  /// Sur iOS seulement : le plugin ne signale un téléchargement que si
+  /// WebKit ne sait pas afficher le fichier, ce qui n'est jamais le cas d'un
+  /// CSV (`text/csv`) — il l'ouvrirait comme une page. Android, lui, signale
+  /// déjà ces liens par onDownloadStartRequest.
+  static const _iosDownloadFlag = 'window.__lxInterceptDownloads = true;';
 
   /// Le nom que la page a donné au lien [url], s'il est connu.
   Future<String?> _pageFileName(String url) async {
