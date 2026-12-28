@@ -97,8 +97,10 @@ class _PanelChartDetailState extends State<PanelChartDetail> {
       onSelect: (i) => setState(() => _selected = i),
       hourMarks: 7,
       temperatures: widget.extras?.temperatures ?? const [],
+      gas: widget.extras?.gas,
     );
     final detail = _HourDetail(
+      gas: widget.extras?.gas,
       temperatures: widget.extras?.temperatures ?? const [],
       hours: _hours,
       index: _selected,
@@ -262,8 +264,10 @@ class _HourDetail extends StatelessWidget {
   final double? budgetWh;
   final bool remote;
   final List<HourlyTemperature> temperatures;
+  final UtilityMeter? gas;
 
   const _HourDetail({
+    this.gas,
     this.temperatures = const [],
     required this.hours,
     required this.index,
@@ -299,6 +303,10 @@ class _HourDetail extends StatelessWidget {
     if (parts.isNotEmpty && s.wh > covered) {
       parts.add((TvColors.focus, 'Autre', s.wh - covered));
     }
+
+    final gasWh = gas?.gasWhAlong(hours) ?? const <int>[];
+    final gasNow = gasWh.isEmpty ? 0 : gasWh[index];
+    final gasPrice = gas?.price ?? 0;
 
     // L'heure habituelle : la moyenne des heures complètes et mesurées.
     final complete = _measured(hours.sublist(0, hours.length - 1));
@@ -405,6 +413,18 @@ class _HourDetail extends StatelessWidget {
               style: const TextStyle(fontSize: 14, color: TvColors.solar),
             ),
           ),
+        if (gasNow > 0)
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: Text(
+              'Gaz en plus : ${_kwh(gasNow)}'
+              '${gasPrice > 0 ? ' · ${tvNumber(gasNow / 1000 * gasPrice, decimals: 2)} €' : ''}',
+              style: TextStyle(
+                fontSize: 14,
+                color: TvUtilityTile.colorOf(UtilityKind.gas),
+              ),
+            ),
+          ),
         if (temperatures.any((t) => t.byHour[s.hour] != null))
           Padding(
             padding: const EdgeInsets.only(top: 4),
@@ -494,14 +514,14 @@ class _HourDetail extends StatelessWidget {
           ),
         const SizedBox(height: 10),
         _hint(remote),
-        ..._day(series),
+        ..._day(series, gasWh.fold<int>(0, (sum, wh) => sum + wh)),
       ],
     );
   }
 
   /// Les 24 heures d'un coup d'œil : l'heure la plus chargée, la plus
   /// calme, et la part de chaque tarif ou sous-compteur.
-  List<Widget> _day(List<TvEnergySeries> series) {
+  List<Widget> _day(List<TvEnergySeries> series, int gasTotal) {
     final complete = _measured(hours.sublist(0, hours.length - 1));
     if (complete.isEmpty) return const [];
     final total = hours.fold<int>(0, (sum, h) => sum + h.wh);
@@ -583,6 +603,12 @@ class _HourDetail extends StatelessWidget {
             _kwh(wh),
             total > 0 ? '${(wh * 100 / total).round()} %' : null,
           ),
+      if (gasTotal > 0)
+        row(
+          TvUtilityTile.colorOf(UtilityKind.gas),
+          'Gaz, en plus de l\'électricité',
+          _kwh(gasTotal),
+        ),
     ];
   }
 }
@@ -632,12 +658,9 @@ class _PanelUtilityDetailState extends State<PanelUtilityDetail> {
     () => _selected = (_selected + step).clamp(0, _meter.hourly.length - 1),
   );
 
-  /// Coût d'une quantité ; `null` sans prix saisi. Le prix du gaz compté
-  /// en Wh est celui du kWh, comme sur la box.
+  /// Coût d'une quantité ; `null` sans prix saisi.
   double? _cost(double value) {
-    if (_meter.price <= 0) return null;
-    return (_meter.unit.toLowerCase() == 'wh' ? value / 1000 : value) *
-        _meter.price;
+    return _meter.costOf(value);
   }
 
   @override
