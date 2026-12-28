@@ -732,10 +732,24 @@ class WidgetDataService {
   static Future<(List<HourlySample>, int?)> _fetchExtras(BoxRoute route) async {
     try {
       if (!await _knowMeters(route)) return (const <HourlySample>[], null);
-      return await (_fetchHourly(route), _fetchProductionPower(route)).wait;
+      // Chacun son échec : une production qui tarde ne doit pas emporter un
+      // historique déjà reçu, et inversement.
+      return await (
+        _orElse(_fetchHourly(route), const <HourlySample>[]),
+        _orElse(_fetchProductionPower(route), null),
+      ).wait;
     } catch (e) {
       print('[WIDGET-DATA] Complément indisponible: $e');
       return (const <HourlySample>[], null);
+    }
+  }
+
+  static Future<T> _orElse<T>(Future<T> request, T fallback) async {
+    try {
+      return await request;
+    } catch (e) {
+      print('[WIDGET-DATA] Complément indisponible: $e');
+      return fallback;
     }
   }
 
@@ -825,7 +839,12 @@ class WidgetDataService {
 
   /// Dernier export horaire réussi, par box. L'historique ne bouge qu'à
   /// l'heure : inutile de le retélécharger à chaque relevé.
-  static final Map<String, DateTime> _lastHourlyFetch = {};
+  ///
+  /// L'historique est gardé avec sa date. Seule la date l'était : un export
+  /// reçu puis perdu (relevé en échec, ou demandé par les widgets et non par
+  /// le kiosque) laissait le graphe vide pendant dix minutes.
+  static final Map<String, ({DateTime at, List<HourlySample> samples})>
+  _lastHourlyFetch = {};
   static const _hourlyInterval = Duration(minutes: 10);
 
   /// Récupère la consommation horaire des 24 dernières heures.
@@ -835,8 +854,8 @@ class WidgetDataService {
   static Future<List<HourlySample>> _fetchHourly(BoxRoute route) async {
     final device = route.device;
     final last = _lastHourlyFetch[device.key];
-    if (last != null && DateTime.now().difference(last) < _hourlyInterval) {
-      return const [];
+    if (last != null && DateTime.now().difference(last.at) < _hourlyInterval) {
+      return last.samples;
     }
 
     final ieee = _linkyIeee[device.key];
@@ -848,8 +867,9 @@ class WidgetDataService {
     );
     if (csv == null) return const [];
 
-    _lastHourlyFetch[device.key] = DateTime.now();
-    return parseHourlyCsv(csv);
+    final samples = parseHourlyCsv(csv);
+    _lastHourlyFetch[device.key] = (at: DateTime.now(), samples: samples);
+    return samples;
   }
 
   /// Repère les ZLinky appairés et distingue celui de production.
