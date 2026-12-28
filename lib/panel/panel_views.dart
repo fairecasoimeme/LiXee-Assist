@@ -1529,9 +1529,9 @@ class _DeviceTile extends StatelessWidget {
     // En second, seulement une grandeur qui parle : les gabarits exposent
     // aussi des réglages du module (« Window covering type »).
     final rest = readings.skip(1);
-    // Une puissance ou une autre mesure d'un appareil IP se comprend aussi.
+    // Une puissance se comprend aussi, comme toute mesure d'un appareil IP.
     final secondary =
-        rest.where((r) => device.ip && r.unit == 'W').firstOrNull ??
+        rest.where((r) => r.unit == 'W').firstOrNull ??
         rest.where((r) => device.ip || _plain.contains(r.name)).firstOrNull;
 
     return Column(

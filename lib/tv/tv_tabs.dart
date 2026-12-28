@@ -1405,7 +1405,26 @@ String tvReadingValue(DeviceReading r) {
 /// réglage du module (« Window covering type », « Config status »).
 List<DeviceReading> tvShownReadings(DeviceSnapshot d) {
   final shown = d.readings.where((r) => r.value != null).toList();
-  if (!d.ip) return shown;
+  if (!d.ip) {
+    // Le mode d'un fil pilote, puis la puissance : elle dit plus que la
+    // tension ou l'index, que les gabarits citent souvent avant elle.
+    final mode = shown
+            .where((r) => r.cluster == 'FC00' && r.text != null)
+            .firstOrNull;
+    final watts = shown.where((r) => r.unit == 'W');
+    final power =
+        watts
+            .where((r) => r.name.toLowerCase().contains('total'))
+            .firstOrNull ??
+        watts.firstOrNull;
+    final lead = [
+      if (mode != null) mode,
+      if (power != null &&
+          (mode != null || _behindPower.contains(shown.first.unit)))
+        power,
+    ];
+    return [...lead, ...shown.where((r) => !lead.contains(r))];
+  }
   // Un appareil IP donne d'abord son état en mots (« En charge », « En
   // ligne ») : c'est ce qu'on vient y lire.
   final state = shown.indexWhere(
@@ -1416,13 +1435,23 @@ List<DeviceReading> tvShownReadings(DeviceSnapshot d) {
       : [shown[state], ...shown.take(state), ...shown.skip(state + 1)];
 }
 
+/// Unités qui passent après une puissance.
+const _behindPower = {'V', 'A', 'mA', 'Wh', 'kWh'};
+
 /// Nom d'une lecture, en clair.
 String tvReadingName(DeviceReading r) => r.label ?? tvReadingLabel(r.name);
 
-/// Se comprend sans son nom : une température, ou un état en mots.
+/// Se comprend sans son nom : une température, une puissance en watts, ou un
+/// état en mots.
 bool tvSpeaksForItself(DeviceReading r) =>
     tvSelfExplanatory.contains(r.name) ||
-    (r.text != null && r.unit == null && !const {'Oui', 'Non'}.contains(r.text));
+    (r.text != null &&
+        r.unit == null &&
+        // Un mode de fil pilote garde son nom : « Mode Confort ».
+        r.cluster != 'FC00' &&
+        // Une sortie parmi d'autres aussi : « L1 Allumé ».
+        (r.cluster != '0006' || r.label == null || r.label == 'État') &&
+        !const {'Oui', 'Non'}.contains(r.text));
 
 /// Grandeurs qu'on comprend sans leur nom, à leur unité.
 const tvSelfExplanatory = {
@@ -1430,6 +1459,9 @@ const tvSelfExplanatory = {
   'temperature',
   'Temperature',
   'local_temperature',
+  'Puissance',
+  'Puissance active',
+  'Puissance totale',
 };
 
 /// Le compteur Linky a son propre onglet : le répéter ici n'apporte que des
