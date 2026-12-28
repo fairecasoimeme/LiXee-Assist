@@ -435,7 +435,8 @@ class PanelSavingsView extends StatelessWidget {
               highlight: calmest,
               highlightColor: TvColors.ok,
               color: TvColors.muted,
-              labels: ['${hours.first.hour} h', '${hours.last.hour + 1} h'],
+              // L'heure de début de chaque barre, aux deux bouts.
+              labels: ['${hours.first.hour} h', '${hours.last.hour} h'],
             ),
             const SizedBox(height: 6),
             Text(
