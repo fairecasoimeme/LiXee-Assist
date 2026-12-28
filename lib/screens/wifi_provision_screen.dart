@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:wifi_iot/wifi_iot.dart';
 import 'webview_wifi_post_screen.dart';
 import 'dart:io';
+import 'app_theme.dart';
 
 class WifiProvisionScreen extends StatefulWidget {
   const WifiProvisionScreen({super.key});
@@ -98,7 +99,7 @@ class _WifiProvisionScreenState extends State<WifiProvisionScreen> {
         return AlertDialog(
           title: Row(
             children: [
-              Icon(Icons.wifi_find, color: Color(0xFF1B75BC)),
+              Icon(Icons.wifi_find, color: context.colors.accent),
               SizedBox(width: 8),
               Expanded(child: Text("Recherche d'appareil LiXee")),
             ],
@@ -108,7 +109,7 @@ class _WifiProvisionScreenState extends State<WifiProvisionScreen> {
             children: [
               Text(
                 "Sur iOS, veuillez saisir le nom du réseau LiXee :",
-                style: TextStyle(fontSize: 14, color: Colors.grey[600]),
+                style: TextStyle(fontSize: 14, color: context.colors.grey(600)),
               ),
               SizedBox(height: 16),
               TextField(
@@ -273,7 +274,7 @@ class _WifiProvisionScreenState extends State<WifiProvisionScreen> {
         return AlertDialog(
           title: Row(
             children: [
-              Icon(Icons.settings, color: Color(0xFF1B75BC)),
+              Icon(Icons.settings, color: context.colors.accent),
               SizedBox(width: 8),
               Expanded(child: Text("Connexion manuelle requise")),
             ],
@@ -286,18 +287,18 @@ class _WifiProvisionScreenState extends State<WifiProvisionScreen> {
                 Container(
                   padding: EdgeInsets.all(12),
                   decoration: BoxDecoration(
-                    color: Colors.orange[50],
+                    color: context.colors.softFill(Colors.orange),
                     borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: Colors.orange[200]!),
+                    border: Border.all(color: context.colors.softBorder(Colors.orange)),
                   ),
                   child: Row(
                     children: [
-                      Icon(Icons.info, color: Colors.orange[700]),
+                      Icon(Icons.info, color: context.colors.softText(Colors.orange, 700)),
                       SizedBox(width: 8),
                       Expanded(
                         child: Text(
                           "Sur iOS, la connexion automatique n'est pas disponible",
-                          style: TextStyle(color: Colors.orange[800], fontSize: 13),
+                          style: TextStyle(color: context.colors.softText(Colors.orange, 800), fontSize: 13),
                         ),
                       ),
                     ],
@@ -309,7 +310,7 @@ class _WifiProvisionScreenState extends State<WifiProvisionScreen> {
                 Container(
                   padding: EdgeInsets.all(12),
                   decoration: BoxDecoration(
-                    color: Colors.grey[100],
+                    color: context.colors.grey(100),
                     borderRadius: BorderRadius.circular(8),
                   ),
                   child: Column(
@@ -351,18 +352,18 @@ class _WifiProvisionScreenState extends State<WifiProvisionScreen> {
                 SizedBox(height: 8),
                 Text(
                   "1. Allez dans Réglages > WiFi\n2. Sélectionnez $ssid\n3. Entrez le mot de passe\n4. Revenez dans l'app",
-                  style: TextStyle(fontSize: 13, color: Colors.grey[600]),
+                  style: TextStyle(fontSize: 13, color: context.colors.grey(600)),
                 ),
                 SizedBox(height: 16),
                 Container(
                   padding: EdgeInsets.all(8),
                   decoration: BoxDecoration(
-                    color: Colors.green[50],
+                    color: context.colors.softFill(Colors.green),
                     borderRadius: BorderRadius.circular(6),
                   ),
                   child: Text(
                     "💡 Une fois connecté, appuyez sur 'Continuer' pour poursuivre la configuration",
-                    style: TextStyle(fontSize: 12, color: Colors.green[700]),
+                    style: TextStyle(fontSize: 12, color: context.colors.softText(Colors.green, 700)),
                   ),
                 ),
               ],
@@ -382,8 +383,8 @@ class _WifiProvisionScreenState extends State<WifiProvisionScreen> {
                 }
               },
               style: OutlinedButton.styleFrom(
-                foregroundColor: Colors.grey[600],
-                side: BorderSide(color: Colors.grey[400]!),
+                foregroundColor: context.colors.grey(600),
+                side: BorderSide(color: context.colors.grey(400)),
               ),
             ),
             ElevatedButton.icon(
@@ -439,7 +440,7 @@ class _WifiProvisionScreenState extends State<WifiProvisionScreen> {
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
               title: Row(
                 children: [
-                  Icon(Icons.wifi, color: Color(0xFF1B75BC)),
+                  Icon(Icons.wifi, color: context.colors.accent),
                   SizedBox(width: 8),
                   Expanded(child: Text("Configuration WiFi")),
                 ],
@@ -469,7 +470,7 @@ class _WifiProvisionScreenState extends State<WifiProvisionScreen> {
                       suffixIcon: IconButton(
                         icon: Icon(
                           obscurePassword ? Icons.visibility_off : Icons.visibility,
-                          color: Colors.grey,
+                          color: context.colors.muted,
                         ),
                         onPressed: () {
                           setState(() {
@@ -489,8 +490,8 @@ class _WifiProvisionScreenState extends State<WifiProvisionScreen> {
                   label: Text("Annuler"),
                   onPressed: () => Navigator.of(context).pop(),
                   style: OutlinedButton.styleFrom(
-                    foregroundColor: Color(0xFF1B75BC),
-                    side: BorderSide(color: Color(0xFF1B75BC)),
+                    foregroundColor: context.colors.accent,
+                    side: BorderSide(color: context.colors.accent),
                   ),
                 ),
                 OutlinedButton.icon(
@@ -505,8 +506,8 @@ class _WifiProvisionScreenState extends State<WifiProvisionScreen> {
                     }
                   },
                   style: OutlinedButton.styleFrom(
-                    foregroundColor: Color(0xFF1B75BC),
-                    side: BorderSide(color: Color(0xFF1B75BC)),
+                    foregroundColor: context.colors.accent,
+                    side: BorderSide(color: context.colors.accent),
                   ),
                 ),
               ],
@@ -533,7 +534,7 @@ class _WifiProvisionScreenState extends State<WifiProvisionScreen> {
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
               title: Row(
                 children: [
-                  Icon(Icons.wifi, color: Color(0xFF1B75BC)),
+                  Icon(Icons.wifi, color: context.colors.accent),
                   SizedBox(width: 8),
                   Expanded(child: Text("Configuration WiFi")),
                 ],
@@ -543,7 +544,7 @@ class _WifiProvisionScreenState extends State<WifiProvisionScreen> {
                 children: [
                   Text(
                     "Entrez les informations du réseau WiFi auquel l'appareil LiXee doit se connecter :",
-                    style: TextStyle(fontSize: 14, color: Colors.grey[600]),
+                    style: TextStyle(fontSize: 14, color: context.colors.grey(600)),
                   ),
                   SizedBox(height: 16),
                   TextField(
@@ -563,7 +564,7 @@ class _WifiProvisionScreenState extends State<WifiProvisionScreen> {
                       suffixIcon: IconButton(
                         icon: Icon(
                           obscurePassword ? Icons.visibility_off : Icons.visibility,
-                          color: Colors.grey,
+                          color: context.colors.muted,
                         ),
                         onPressed: () {
                           setState(() {
@@ -583,8 +584,8 @@ class _WifiProvisionScreenState extends State<WifiProvisionScreen> {
                   label: Text("Annuler"),
                   onPressed: () => Navigator.of(context).pop(),
                   style: OutlinedButton.styleFrom(
-                    foregroundColor: Color(0xFF1B75BC),
-                    side: BorderSide(color: Color(0xFF1B75BC)),
+                    foregroundColor: context.colors.accent,
+                    side: BorderSide(color: context.colors.accent),
                   ),
                 ),
                 OutlinedButton.icon(
@@ -598,8 +599,8 @@ class _WifiProvisionScreenState extends State<WifiProvisionScreen> {
                     }
                   },
                   style: OutlinedButton.styleFrom(
-                    foregroundColor: Color(0xFF1B75BC),
-                    side: BorderSide(color: Color(0xFF1B75BC)),
+                    foregroundColor: context.colors.accent,
+                    side: BorderSide(color: context.colors.accent),
                   ),
                 ),
               ],
@@ -716,7 +717,7 @@ class _WifiProvisionScreenState extends State<WifiProvisionScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return SafeArea(
+    return AppSafeArea(
       child: Scaffold(
         appBar: AppBar(
           title: Text(Platform.isIOS
@@ -734,7 +735,7 @@ class _WifiProvisionScreenState extends State<WifiProvisionScreen> {
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    CircularProgressIndicator(color: Color(0xFF1B75BC)),
+                    CircularProgressIndicator(color: context.colors.accent),
                     SizedBox(width: 16),
                     Expanded(child: Text("Recherche en cours...")),
                   ],
@@ -747,20 +748,20 @@ class _WifiProvisionScreenState extends State<WifiProvisionScreen> {
                 margin: EdgeInsets.all(16),
                 padding: EdgeInsets.all(16),
                 decoration: BoxDecoration(
-                  color: Colors.blue[50],
+                  color: context.colors.softFill(Colors.blue),
                   borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: Colors.blue[200]!),
+                  border: Border.all(color: context.colors.softBorder(Colors.blue)),
                 ),
                 child: Column(
                   children: [
                     Row(
                       children: [
-                        Icon(Icons.info, color: Color(0xFF1B75BC)),
+                        Icon(Icons.info, color: context.colors.accent),
                         SizedBox(width: 8),
                         Expanded(
                           child: Text(
                             "Information iOS",
-                            style: TextStyle(fontWeight: FontWeight.bold, color: Colors.blue[800]),
+                            style: TextStyle(fontWeight: FontWeight.bold, color: context.colors.softText(Colors.blue, 800)),
                           ),
                         ),
                       ],
@@ -769,7 +770,7 @@ class _WifiProvisionScreenState extends State<WifiProvisionScreen> {
                     Text(
                       "Sur iOS, la recherche automatique des réseaux WiFi n'est pas disponible. Appuyez sur le bouton 'Ajouter' pour saisir manuellement le nom de votre appareil LiXee.",
                       textAlign: TextAlign.center,
-                      style: TextStyle(color: Colors.blue[800]),
+                      style: TextStyle(color: context.colors.softText(Colors.blue, 800)),
                     ),
                   ],
                 ),
@@ -782,14 +783,14 @@ class _WifiProvisionScreenState extends State<WifiProvisionScreen> {
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    Icon(Icons.wifi_off, size: 64, color: Colors.grey),
+                    Icon(Icons.wifi_off, size: 64, color: context.colors.muted),
                     SizedBox(height: 16),
                     Text(
                       Platform.isIOS
                           ? "Aucun appareil ajouté.\nUtilisez le bouton de recherche."
                           : "Aucun appareil LiXee détecté.\nAssurez-vous qu'ils sont en mode provisioning.",
                       textAlign: TextAlign.center,
-                      style: TextStyle(color: Colors.grey),
+                      style: TextStyle(color: context.colors.muted),
                     ),
                   ],
                 ),
@@ -801,10 +802,10 @@ class _WifiProvisionScreenState extends State<WifiProvisionScreen> {
                   return Card(
                     margin: EdgeInsets.symmetric(horizontal: 16, vertical: 4),
                     child: ListTile(
-                      leading: Icon(Icons.router, color: Color(0xFF1B75BC)),
+                      leading: Icon(Icons.router, color: context.colors.accent),
                       title: Text(networkName.isNotEmpty ? networkName : "SSID inconnu"),
                       subtitle: Text("Appareil LiXee détecté"),
-                      trailing: Icon(Icons.arrow_forward_ios, color: Color(0xFF1B75BC)),
+                      trailing: Icon(Icons.arrow_forward_ios, color: context.colors.accent),
                       onTap: () => _connectToEsp(networkName),
                     ),
                   );

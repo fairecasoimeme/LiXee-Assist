@@ -19,6 +19,7 @@ import '../main.dart' show TVDetector, boxListChanged;
 import 'send_to_tv.dart';
 import 'display_mode_screen.dart';
 import '../panel/app_mode.dart';
+import 'app_theme.dart';
 
 // ✅ Instance globale des notifications - référence celle du main.dart
 final FlutterLocalNotificationsPlugin flutterLocalNotificationsPlugin = FlutterLocalNotificationsPlugin();
@@ -677,25 +678,25 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   /// Écran d'attente pendant qu'on résout l'URL de la box demandée.
   Widget _buildWidgetLaunchScreen(String name) {
     return Scaffold(
-      backgroundColor: const Color(0xFFF5F7FA),
+      backgroundColor: context.colors.background,
       body: SafeArea(
         child: Center(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Image.asset('assets/logo.png', height: 72),
+              Image.asset(context.colors.logo, height: 72),
               const SizedBox(height: 24),
               Text(
                 name,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 18,
                   fontWeight: FontWeight.w600,
-                  color: Colors.black87,
+                  color: context.colors.text,
                 ),
               ),
               const SizedBox(height: 20),
-              const CircularProgressIndicator(
-                valueColor: AlwaysStoppedAnimation<Color>(Color(0xFF1B75BC)),
+              CircularProgressIndicator(
+                valueColor: AlwaysStoppedAnimation<Color>(context.colors.accent),
                 strokeWidth: 3,
               ),
             ],
@@ -1124,8 +1125,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   label: Text("Annuler"),
                   onPressed: () => Navigator.of(context).pop(),
                   style: OutlinedButton.styleFrom(
-                    foregroundColor: Color(0xFF1B75BC),
-                    side: BorderSide(color: Color(0xFF1B75BC)),
+                    foregroundColor: context.colors.accent,
+                    side: BorderSide(color: context.colors.accent),
                   ),
                 ),
                 OutlinedButton.icon(
@@ -1170,8 +1171,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     _loadDevices();
                   },
                   style: OutlinedButton.styleFrom(
-                    foregroundColor: Color(0xFF1B75BC),
-                    side: BorderSide(color: Color(0xFF1B75BC)),
+                    foregroundColor: context.colors.accent,
+                    side: BorderSide(color: context.colors.accent),
                   ),
                 ),
               ],
@@ -1201,8 +1202,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             label: Text("Annuler"),
             onPressed: () => Navigator.of(context).pop(),
             style: OutlinedButton.styleFrom(
-              foregroundColor: Color(0xFF1B75BC),
-              side: BorderSide(color: Color(0xFF1B75BC)),
+              foregroundColor: context.colors.accent,
+              side: BorderSide(color: context.colors.accent),
             ),
           ),
           OutlinedButton.icon(
@@ -1301,8 +1302,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             label: Text("Annuler"),
             onPressed: () => Navigator.of(context).pop(),
             style: OutlinedButton.styleFrom(
-              foregroundColor: Color(0xFF1B75BC),
-              side: BorderSide(color: Color(0xFF1B75BC)),
+              foregroundColor: context.colors.accent,
+              side: BorderSide(color: context.colors.accent),
             ),
           ),
           OutlinedButton.icon(
@@ -1315,8 +1316,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               }
             },
             style: OutlinedButton.styleFrom(
-              foregroundColor: Color(0xFF1B75BC),
-              side: BorderSide(color: Color(0xFF1B75BC)),
+              foregroundColor: context.colors.accent,
+              side: BorderSide(color: context.colors.accent),
             ),
           ),
         ],
@@ -1666,8 +1667,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 Navigator.of(context).pop();
               },
               style: OutlinedButton.styleFrom(
-                foregroundColor: Color(0xFF1B75BC),
-                side: BorderSide(color: Color(0xFF1B75BC)),
+                foregroundColor: context.colors.accent,
+                side: BorderSide(color: context.colors.accent),
               ),
             ),
           ],
@@ -1728,8 +1729,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               label: Text("Annuler"),
               onPressed: () => Navigator.of(context).pop(),
               style: OutlinedButton.styleFrom(
-                foregroundColor: Color(0xFF1B75BC),
-                side: BorderSide(color: Color(0xFF1B75BC)),
+                foregroundColor: context.colors.accent,
+                side: BorderSide(color: context.colors.accent),
               ),
             ),
             OutlinedButton.icon(
@@ -1740,8 +1741,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 _removeDevice(entry);
               },
               style: OutlinedButton.styleFrom(
-                foregroundColor: Color(0xFF1B75BC),
-                side: BorderSide(color: Color(0xFF1B75BC)),
+                foregroundColor: context.colors.accent,
+                side: BorderSide(color: context.colors.accent),
               ),
             ),
           ],
@@ -1764,7 +1765,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         PopupMenuItem(
           value: 'notifications',
           child: Row(children: [
-            Icon(Icons.notifications_outlined, color: Color(0xFF1B75BC)),
+            Icon(Icons.notifications_outlined, color: context.colors.accent),
             SizedBox(width: 12),
             Text('Notifications'),
           ]),
@@ -1772,7 +1773,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         PopupMenuItem(
           value: 'edit',
           child: Row(children: [
-            Icon(Icons.edit_outlined, color: Color(0xFF1B75BC)),
+            Icon(Icons.edit_outlined, color: context.colors.accent),
             SizedBox(width: 12),
             Text('Modifier'),
           ]),
@@ -1810,17 +1811,17 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     if (_pendingWidgetDevice != null) {
       return _buildWidgetLaunchScreen(_pendingWidgetDevice!);
     }
-    return SafeArea(
+    return AppSafeArea(
         child: Scaffold(
-          backgroundColor: Color(0xFFF5F7FA),
+          backgroundColor: context.colors.background,
           appBar: AppBar(
-            backgroundColor: Colors.white,
+            backgroundColor: context.colors.card,
             elevation: 1,
             title: Row(
               children: [
-                Image.asset("assets/logo.png", height: 64),
+                Image.asset(context.colors.logo, height: 64),
                 SizedBox(width: 10),
-                Text("Assist", style: TextStyle(color: Colors.black87)),
+                Text("Assist", style: TextStyle(color: context.colors.text)),
               ],
             ),
             actions: [
@@ -1835,7 +1836,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 onPressed: _showManualAddDialog,
               ),
               PopupMenuButton<String>(
-                icon: Icon(Icons.more_vert, color: Color(0xFF1B75BC)),
+                icon: Icon(Icons.more_vert, color: context.colors.accent),
                 tooltip: "Plus d'options",
                 onSelected: (value) {
                   switch (value) {
@@ -1865,22 +1866,22 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   }
                 },
                 itemBuilder: (context) => [
-                  const PopupMenuItem(
+                  PopupMenuItem(
                     value: 'send_to_tv',
                     child: Row(
                       children: [
-                        Icon(Icons.tv, color: Color(0xFF1B75BC)),
+                        Icon(Icons.tv, color: context.colors.accent),
                         SizedBox(width: 12),
                         Text("Envoyer vers une TV"),
                       ],
                     ),
                   ),
                   if (AppMode.canSwitch)
-                    const PopupMenuItem(
+                    PopupMenuItem(
                       value: 'display_mode',
                       child: Row(
                         children: [
-                          Icon(Icons.dashboard_outlined, color: Color(0xFF1B75BC)),
+                          Icon(Icons.dashboard_outlined, color: context.colors.accent),
                           SizedBox(width: 12),
                           Text('Mode kiosque'),
                         ],
@@ -1890,7 +1891,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     value: 'about',
                     child: Row(
                       children: [
-                        Icon(Icons.info_outline, size: 20, color: Color(0xFF1B75BC)),
+                        Icon(Icons.info_outline, size: 20, color: context.colors.accent),
                         SizedBox(width: 12),
                         Text('À propos'),
                       ],
@@ -1903,7 +1904,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           ),
           body: devices.isEmpty
               ? Center(child: Text("Aucun appareil enregistré.",
-              style: TextStyle(color: Colors.grey)))
+              style: TextStyle(color: context.colors.muted)))
               : ListView.builder(
               padding: EdgeInsets.all(TVDetector.isTV ? 32 : 16),
               itemCount: devices.length,
@@ -1960,14 +1961,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                 : null,
                             child: Card(
                               elevation: hasFocus ? 8 : 2,
-                              color: Colors.white,
+                              color: context.colors.card,
                               margin: EdgeInsets.symmetric(vertical: TVDetector.isTV
                                   ? 16
                                   : 8),
                               shape: RoundedRectangleBorder(
                                 borderRadius: BorderRadius.circular(12),
                                 side: hasFocus
-                                    ? const BorderSide(color: Color(0xFF1B75BC), width: 3)
+                                    ? BorderSide(color: context.colors.accent, width: 3)
                                     : BorderSide.none,
                               ),
                               child: ListTile(
@@ -1980,7 +1981,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                       Padding(
                                         padding: const EdgeInsets.only(right: 4.0),
                                         child: Icon(Icons.lock_outline, size: 16,
-                                            color: Colors.grey),
+                                            color: context.colors.muted),
                                       ),
                                     Flexible(
                                       child: Text(
@@ -2035,7 +2036,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                 trailing: TVDetector.isTV
                                     // TV : un seul bouton menu (les actions sont dans le long-press)
                                     ? IconButton(
-                                        icon: Icon(Icons.more_vert, color: Color(0xFF1B75BC),
+                                        icon: Icon(Icons.more_vert, color: context.colors.accent,
                                             size: TVDetector.isTV ? 32 : 24),
                                         tooltip: "Actions",
                                         onPressed: () {
@@ -2056,7 +2057,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                                 hasNotifications
                                                     ? Icons.notifications
                                                     : Icons.notifications_outlined,
-                                                color: hasNotifications ? Colors.amber : Color(0xFF1B75BC)),
+                                                color: hasNotifications ? Colors.amber : context.colors.accent),
                                             tooltip: "Voir les notifications",
                                             onPressed: () =>
                                                 _showNotificationsDialog(devices[index]),
@@ -2064,14 +2065,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                           IconButton(
                                             icon: Icon(
                                                 Icons.edit_outlined,
-                                                color: Color(0xFF1B75BC)),
+                                                color: context.colors.accent),
                                             tooltip: "Modifier",
                                             onPressed: () =>
                                                 _showEditDialog(devices[index]),
                                           ),
                                           IconButton(
                                             icon: Icon(Icons.delete_outlined,
-                                                color: Color(0xFF1B75BC)),
+                                                color: context.colors.accent),
                                             onPressed: () => _showDeleteConfirmDialog(devices[index]),
                                           ),
                                         ],

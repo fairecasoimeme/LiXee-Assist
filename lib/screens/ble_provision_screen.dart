@@ -11,6 +11,7 @@ import 'dart:convert';
 import 'dart:async';
 import 'package:multicast_dns/multicast_dns.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
+import 'app_theme.dart';
 
 class BleProvisionScreen extends StatefulWidget {
   const BleProvisionScreen({super.key});
@@ -363,7 +364,7 @@ class _BleProvisionScreenState extends State<BleProvisionScreen> {
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              CircularProgressIndicator(color: Color(0xFF1B75BC)),
+              CircularProgressIndicator(color: context.colors.accent),
               SizedBox(height: 20),
               Text(
                 "Connexion en cours...",
@@ -372,12 +373,12 @@ class _BleProvisionScreenState extends State<BleProvisionScreen> {
               SizedBox(height: 8),
               Text(
                 "Connexion à $deviceName",
-                style: TextStyle(fontSize: 14, color: Colors.grey[600]),
+                style: TextStyle(fontSize: 14, color: context.colors.grey(600)),
               ),
               SizedBox(height: 4),
               Text(
                 "Découverte des services BLE",
-                style: TextStyle(fontSize: 12, color: Colors.grey[500]),
+                style: TextStyle(fontSize: 12, color: context.colors.grey(500)),
               ),
             ],
           ),
@@ -467,11 +468,11 @@ class _BleProvisionScreenState extends State<BleProvisionScreen> {
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
               title: Row(
                 children: [
-                  Icon(Icons.wifi, color: Color(0xFF1B75BC)),
+                  Icon(Icons.wifi, color: context.colors.accent),
                   SizedBox(width: 8),
                   Expanded(child: Text("Configuration WiFi")),
                   IconButton(
-                    icon: Icon(Icons.info_outline, color: Colors.grey),
+                    icon: Icon(Icons.info_outline, color: context.colors.muted),
                     onPressed: () {
                       showDialog(
                         context: context,
@@ -494,8 +495,8 @@ class _BleProvisionScreenState extends State<BleProvisionScreen> {
                     Container(
                       padding: EdgeInsets.all(12),
                       decoration: BoxDecoration(
-                        color: Colors.red.shade50,
-                        border: Border.all(color: Colors.red.shade200),
+                        color: context.colors.softFill(Colors.red),
+                        border: Border.all(color: context.colors.softBorder(Colors.red)),
                         borderRadius: BorderRadius.circular(8),
                       ),
                       child: Row(
@@ -505,7 +506,7 @@ class _BleProvisionScreenState extends State<BleProvisionScreen> {
                           Expanded(
                             child: Text(
                               _lastErrorMessage!,
-                              style: TextStyle(color: Colors.red.shade700, fontSize: 14),
+                              style: TextStyle(color: context.colors.softText(Colors.red, 700), fontSize: 14),
                             ),
                           ),
                         ],
@@ -527,7 +528,7 @@ class _BleProvisionScreenState extends State<BleProvisionScreen> {
                           value: "__manual__",
                           child: Row(
                             children: [
-                              Icon(Icons.edit, size: 16, color: Colors.grey),
+                              Icon(Icons.edit, size: 16, color: context.colors.muted),
                               SizedBox(width: 8),
                               Text("Saisie manuelle..."),
                             ],
@@ -552,7 +553,7 @@ class _BleProvisionScreenState extends State<BleProvisionScreen> {
                                 ),
                                 if (network.capabilities.contains("WPA") ||
                                     network.capabilities.contains("WEP"))
-                                  Icon(Icons.lock, size: 12, color: Colors.grey),
+                                  Icon(Icons.lock, size: 12, color: context.colors.muted),
                               ],
                             ),
                           );
@@ -599,7 +600,7 @@ class _BleProvisionScreenState extends State<BleProvisionScreen> {
                       suffixIcon: IconButton(
                         icon: Icon(
                           obscurePassword ? Icons.visibility_off : Icons.visibility,
-                          color: Colors.grey,
+                          color: context.colors.muted,
                         ),
                         onPressed: () {
                           setState(() {
@@ -620,7 +621,7 @@ class _BleProvisionScreenState extends State<BleProvisionScreen> {
                           : availableNetworks.isEmpty
                           ? "⚠️ Aucun réseau trouvé, saisie manuelle"
                           : "✅ ${availableNetworks.length} réseaux détectés",
-                      style: TextStyle(fontSize: 12, color: Colors.grey[600]),
+                      style: TextStyle(fontSize: 12, color: context.colors.grey(600)),
                     ),
                   ],
                 ],
@@ -634,8 +635,8 @@ class _BleProvisionScreenState extends State<BleProvisionScreen> {
                     _disconnectDevice(device);
                   },
                   style: OutlinedButton.styleFrom(
-                    foregroundColor: Color(0xFF1B75BC),
-                    side: BorderSide(color: Color(0xFF1B75BC)),
+                    foregroundColor: context.colors.accent,
+                    side: BorderSide(color: context.colors.accent),
                   ),
                 ),
                 OutlinedButton.icon(
@@ -652,8 +653,8 @@ class _BleProvisionScreenState extends State<BleProvisionScreen> {
                     }
                   },
                   style: OutlinedButton.styleFrom(
-                    foregroundColor: Color(0xFF1B75BC),
-                    side: BorderSide(color: Color(0xFF1B75BC)),
+                    foregroundColor: context.colors.accent,
+                    side: BorderSide(color: context.colors.accent),
                   ),
                 ),
               ],
@@ -875,7 +876,7 @@ class _BleProvisionScreenState extends State<BleProvisionScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return SafeArea(
+    return AppSafeArea(
       child: Scaffold(
         appBar: AppBar(
           title: Text("🔍 Appareils LiXee BLE"),
@@ -913,7 +914,7 @@ class _BleProvisionScreenState extends State<BleProvisionScreen> {
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          CircularProgressIndicator(color: Color(0xFF1B75BC)),
+          CircularProgressIndicator(color: context.colors.accent),
           SizedBox(height: 20),
           Text("Vérification de la connexion WiFi...", style: TextStyle(fontSize: 16)),
         ],
@@ -931,7 +932,7 @@ class _BleProvisionScreenState extends State<BleProvisionScreen> {
             Container(
               padding: EdgeInsets.all(24),
               decoration: BoxDecoration(
-                color: Colors.orange.shade50,
+                color: context.colors.softFill(Colors.orange),
                 shape: BoxShape.circle,
               ),
               child: Icon(
@@ -948,7 +949,7 @@ class _BleProvisionScreenState extends State<BleProvisionScreen> {
               style: TextStyle(
                 fontSize: 24,
                 fontWeight: FontWeight.bold,
-                color: Colors.grey.shade800,
+                color: context.colors.grey(800),
               ),
             ),
 
@@ -961,7 +962,7 @@ class _BleProvisionScreenState extends State<BleProvisionScreen> {
                   "3️⃣  Désactiver les données mobiles\n     (recommandé pour éviter les conflits)",
               style: TextStyle(
                 fontSize: 15,
-                color: Colors.grey.shade700,
+                color: context.colors.grey(700),
                 height: 1.4,
               ),
               textAlign: TextAlign.left,
@@ -972,9 +973,9 @@ class _BleProvisionScreenState extends State<BleProvisionScreen> {
             Container(
               padding: EdgeInsets.all(16),
               decoration: BoxDecoration(
-                color: Colors.blue.shade50,
+                color: context.colors.softFill(Colors.blue),
                 borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: Colors.blue.shade200),
+                border: Border.all(color: context.colors.softBorder(Colors.blue)),
               ),
               child: Row(
                 children: [
@@ -984,7 +985,7 @@ class _BleProvisionScreenState extends State<BleProvisionScreen> {
                     child: Text(
                       "Cela permet à l'application de communiquer "
                           "avec votre appareil LiXee après la configuration.",
-                      style: TextStyle(fontSize: 13, color: Colors.blue.shade800),
+                      style: TextStyle(fontSize: 13, color: context.colors.softText(Colors.blue, 800)),
                     ),
                   ),
                 ],
@@ -1021,8 +1022,8 @@ class _BleProvisionScreenState extends State<BleProvisionScreen> {
                     icon: Icon(Icons.refresh),
                     label: Text("J'ai activé le WiFi, réessayer"),
                     style: OutlinedButton.styleFrom(
-                      foregroundColor: Color(0xFF1B75BC),
-                      side: BorderSide(color: Color(0xFF1B75BC)),
+                      foregroundColor: context.colors.accent,
+                      side: BorderSide(color: context.colors.accent),
                       padding: EdgeInsets.symmetric(vertical: 16),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(12),
@@ -1043,14 +1044,14 @@ class _BleProvisionScreenState extends State<BleProvisionScreen> {
       children: [
         Container(
           padding: EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-          color: Colors.green.shade50,
+          color: context.colors.softFill(Colors.green),
           child: Row(
             children: [
               Icon(Icons.wifi, color: Colors.green, size: 20),
               SizedBox(width: 8),
               Text(
                 "WiFi connecté",
-                style: TextStyle(color: Colors.green.shade800, fontWeight: FontWeight.w500),
+                style: TextStyle(color: context.colors.softText(Colors.green, 800), fontWeight: FontWeight.w500),
               ),
             ],
           ),
@@ -1062,11 +1063,11 @@ class _BleProvisionScreenState extends State<BleProvisionScreen> {
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Icon(Icons.bluetooth_searching, size: 64, color: Colors.grey),
+                Icon(Icons.bluetooth_searching, size: 64, color: context.colors.muted),
                 SizedBox(height: 16),
-                Text("Aucun appareil LIXEE trouvé", style: TextStyle(fontSize: 18, color: Colors.grey)),
+                Text("Aucun appareil LIXEE trouvé", style: TextStyle(fontSize: 18, color: context.colors.muted)),
                 SizedBox(height: 8),
-                Text("Appuyez sur Scanner pour rechercher", style: TextStyle(color: Colors.grey)),
+                Text("Appuyez sur Scanner pour rechercher", style: TextStyle(color: context.colors.muted)),
               ],
             ),
           )
@@ -1077,12 +1078,12 @@ class _BleProvisionScreenState extends State<BleProvisionScreen> {
               return Card(
                 margin: EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                 child: ListTile(
-                  leading: Icon(Icons.bluetooth, color: Color(0xFF1B75BC), size: 32),
+                  leading: Icon(Icons.bluetooth, color: context.colors.accent, size: 32),
                   title: Text(
                     device.platformName.isNotEmpty ? device.platformName : "Appareil inconnu",
                     style: TextStyle(fontWeight: FontWeight.bold),
                   ),
-                  subtitle: Text("ID: ${device.remoteId}", style: TextStyle(color: Colors.grey[600])),
+                  subtitle: Text("ID: ${device.remoteId}", style: TextStyle(color: context.colors.grey(600))),
                   trailing: Icon(Icons.arrow_forward_ios),
                   onTap: () => _connectToBleDevice(device),
                 ),
@@ -1508,7 +1509,7 @@ class _VerificationDialogState extends State<_VerificationDialog>
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       title: Row(
         children: [
-          Icon(Icons.bluetooth_connected, color: Color(0xFF1B75BC)),
+          Icon(Icons.bluetooth_connected, color: context.colors.accent),
           SizedBox(width: 8),
           Text("Vérification WiFi"),
         ],
@@ -1522,7 +1523,7 @@ class _VerificationDialogState extends State<_VerificationDialog>
               builder: (context, child) {
                 return CircularProgressIndicator(
                   value: _animation.value,
-                  color: Color(0xFF1B75BC),
+                  color: context.colors.accent,
                 );
               },
             ),
@@ -1538,9 +1539,9 @@ class _VerificationDialogState extends State<_VerificationDialog>
 
           LinearProgressIndicator(
             value: progress / 100,
-            backgroundColor: Colors.grey.shade300,
+            backgroundColor: context.colors.grey(300),
             valueColor: AlwaysStoppedAnimation<Color>(
-              progress == 100 ? Colors.green : Color(0xFF1B75BC),
+              progress == 100 ? Colors.green : context.colors.accent,
             ),
           ),
 
@@ -1557,7 +1558,7 @@ class _VerificationDialogState extends State<_VerificationDialog>
           Container(
             padding: EdgeInsets.all(8),
             decoration: BoxDecoration(
-              color: Colors.grey.shade100,
+              color: context.colors.grey(100),
               borderRadius: BorderRadius.circular(8),
             ),
             child: Column(
@@ -1576,7 +1577,7 @@ class _VerificationDialogState extends State<_VerificationDialog>
                     Icon(Icons.wifi, size: 16, color: Colors.green),
                     SizedBox(width: 4),
                     Text("WiFi: ${widget.ssid}",
-                        style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
+                        style: TextStyle(fontSize: 12, color: context.colors.grey(600))),
                   ],
                 ),
               ],

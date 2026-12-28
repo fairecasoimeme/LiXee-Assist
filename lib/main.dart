@@ -12,6 +12,7 @@ import 'package:dio/dio.dart';
 import 'dart:io';
 import 'dart:convert';
 import 'screens/wifi_provision_screen.dart';
+import 'screens/app_theme.dart';
 import 'screens/home_screen.dart';
 import 'services/session_manager.dart';
 import 'services/session_pool.dart';
@@ -834,7 +835,6 @@ class MyApp extends StatelessWidget {
   }
 
   Widget _app(bool kiosk) {
-    const lixeeBlue = Color(0xFF1B75BC);
     return MaterialApp(
       key: ValueKey(kiosk),
       debugShowCheckedModeBanner: false,
@@ -844,54 +844,9 @@ class MyApp extends StatelessWidget {
               ? (context, child) =>
                   PanelWake(child: PanelScale(child: child!))
               : null,
-      theme: TVDetector.isTV || kiosk ? tvTheme() : ThemeData(
-        primarySwatch: Colors.blue,
-        focusColor: lixeeBlue.withOpacity(0.2),
-        hoverColor: lixeeBlue.withOpacity(0.1),
-        // Style de focus global pour les boutons (visible au D-pad TV)
-        iconButtonTheme: IconButtonThemeData(
-          style: ButtonStyle(
-            overlayColor: WidgetStateProperty.resolveWith((states) {
-              if (states.contains(WidgetState.focused)) {
-                return lixeeBlue.withOpacity(0.25);
-              }
-              return null;
-            }),
-            side: WidgetStateProperty.resolveWith((states) {
-              if (states.contains(WidgetState.focused)) {
-                return const BorderSide(color: lixeeBlue, width: 2);
-              }
-              return null;
-            }),
-          ),
-        ),
-        textButtonTheme: TextButtonThemeData(
-          style: ButtonStyle(
-            overlayColor: WidgetStateProperty.resolveWith((states) {
-              if (states.contains(WidgetState.focused)) {
-                return lixeeBlue.withOpacity(0.15);
-              }
-              return null;
-            }),
-          ),
-        ),
-        outlinedButtonTheme: OutlinedButtonThemeData(
-          style: ButtonStyle(
-            overlayColor: WidgetStateProperty.resolveWith((states) {
-              if (states.contains(WidgetState.focused)) {
-                return lixeeBlue.withOpacity(0.15);
-              }
-              return null;
-            }),
-            side: WidgetStateProperty.resolveWith((states) {
-              if (states.contains(WidgetState.focused)) {
-                return const BorderSide(color: lixeeBlue, width: 2);
-              }
-              return const BorderSide(color: lixeeBlue);
-            }),
-          ),
-        ),
-      ),
+      theme: TVDetector.isTV || kiosk ? tvTheme() : lightAppTheme(),
+      // Mode normal : clair ou sombre, selon le réglage du téléphone.
+      darkTheme: TVDetector.isTV || kiosk ? null : darkAppTheme(),
       home:
           TVDetector.isTV
               ? const TvHomeScreen()
