@@ -528,9 +528,17 @@ class DeviceControlService {
       final stored = (device[cluster] as Map?)?[attribute];
       final decoded = decodeHex(stored);
       final coefficient = (raw['coefficient'] as num?)?.toDouble() ?? 1;
+      final mode =
+          attribute == '0' ? _modeName(block, cluster, decoded) : null;
+
+      final name = raw['name']?.toString() ?? attribute;
+      final onOff =
+          cluster == '0006' && attribute == '0' ? _onOff(name, decoded) : null;
 
       readings.add(DeviceReading(
-        name: raw['name']?.toString() ?? attribute,
+        label: mode != null ? 'Mode' : onOff?.label,
+        text: mode ?? onOff?.text,
+        name: name,
         cluster: cluster,
         attribute: int.tryParse(attribute) ?? 0,
         unit: raw['unit']?.toString() ?? impliedUnits['$cluster/$attribute'],
@@ -541,6 +549,45 @@ class DeviceControlService {
       ));
     }
     return readings;
+  }
+
+  /// Une sortie, en clair : « Allumé » ou « Éteint » plutôt que « On/Off 1 ».
+  /// Une sortie parmi d'autres (« On/Off L1 ») garde son repère. `null` si le
+  /// gabarit lui donne un autre nom, donc peut-être un autre sens.
+  static ({String label, String text})? _onOff(String name, int? value) {
+    if (value != 0 && value != 1) return null;
+    const plain = 'On/Off';
+    if (!name.startsWith(plain) && name != 'Power') return null;
+    final output =
+        name.startsWith(plain) ? name.substring(plain.length).trim() : '';
+    return (
+      label: output.isEmpty ? 'État' : output,
+      text: value == 1 ? 'Allumé' : 'Éteint',
+    );
+  }
+
+  /// Le mode en cours d'un module fil pilote, au nom du bouton qui le règle :
+  /// le gabarit donne la même valeur aux deux (« HORS GEL » écrit 3, et 3 se
+  /// relit). `null` pour toute autre grandeur, ou un mode sans bouton.
+  static String? _modeName(
+    Map<String, dynamic>? block,
+    String cluster,
+    int? value,
+  ) {
+    final actions = block?['action'];
+    if (cluster.toUpperCase() != 'FC00') return null;
+    if (value == null || actions is! List) return null;
+    for (final a in actions) {
+      if (a is! Map || a['command'] != 400 || a['value'] != value) continue;
+      if (a['cluster']?.toString().toUpperCase() != cluster.toUpperCase()) {
+        continue;
+      }
+      final name = a['name']?.toString().trim() ?? '';
+      if (name.isEmpty) return null;
+      if (name == 'ARRET') return 'Arrêt';
+      return name[0].toUpperCase() + name.substring(1).toLowerCase();
+    }
+    return null;
   }
 
   static List<DeviceAction> _actions(Map<String, dynamic>? block) {

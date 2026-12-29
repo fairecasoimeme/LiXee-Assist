@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:package_info_plus/package_info_plus.dart';
+import 'app_theme.dart';
 
 class AboutScreen extends StatefulWidget {
   const AboutScreen({super.key});
@@ -28,7 +29,7 @@ class _AboutScreenState extends State<AboutScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return SafeArea(
+    return AppSafeArea(
       child: Scaffold(
         appBar: AppBar(title: Text("À propos")),
         body: Padding(
@@ -46,7 +47,7 @@ class _AboutScreenState extends State<AboutScreen> {
               const SizedBox(height: 24),
               Text(
                 "© 2024 LIXEE",
-                style: TextStyle(color: Colors.grey),
+                style: TextStyle(color: context.colors.muted),
               ),
             ],
           ),

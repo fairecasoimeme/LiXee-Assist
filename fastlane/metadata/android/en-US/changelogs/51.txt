@@ -1,0 +1,6 @@
+• Dark mode: the app follows the phone's setting.
+• Gas in kWh on the consumption chart, with electricity (meter in kWh, or the bill's coefficient set on the box).
+• The chart no longer stays empty after a passing failure.
+• Devices: each tile says what the device is doing, on or off.
+• Base load: the right hour under each bar.
+• Readable status bar on older Android versions.

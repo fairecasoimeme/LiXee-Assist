@@ -36,9 +36,13 @@ class UtilityMeter {
   /// Unité saisie sur la box : `m3`, `L` ou `Wh`.
   final String unit;
 
-  /// Prix d'une unité, en euros — du kWh quand l'unité est le Wh, comme la
-  /// box le compte. Zéro si aucun prix n'est saisi.
+  /// Prix d'une unité, en euros — du kWh pour un gaz convertible en énergie,
+  /// comme la box le compte. Zéro si aucun prix n'est saisi.
   final double price;
+
+  /// Coefficient de la facture de gaz, en kWh par unité (box v3.3). Zéro
+  /// s'il n'est pas saisi.
+  final double kwhCoefficient;
 
   /// Vide tant que la box n'a rien relevé.
   final List<UtilitySample> hourly;
@@ -47,8 +51,51 @@ class UtilityMeter {
     required this.kind,
     required this.unit,
     this.price = 0,
+    this.kwhCoefficient = 0,
     this.hourly = const [],
   });
+
+  /// kWh par unité de gaz, avec la règle de la box ; 0 pour de l'eau, ou un
+  /// volume de gaz sans coefficient.
+  double get kwhPerUnit {
+    if (kind != UtilityKind.gas) return 0;
+    return switch (unit.toLowerCase()) {
+      'wh' => 0.001,
+      // « kW » : « kWh » coupé à deux caractères par les anciennes box.
+      'kwh' || 'kw' => 1,
+      _ => kwhCoefficient > 0 ? kwhCoefficient : 0,
+    };
+  }
+
+  /// Coût d'une quantité ; `null` sans prix saisi.
+  double? costOf(double value) =>
+      price <= 0 ? null : value * (kwhPerUnit > 0 ? kwhPerUnit : 1) * price;
+
+  /// Le gaz en Wh, heure par heure en face de [hours] (l'électricité), pour
+  /// les empiler comme la page de la box. Vide s'il n'est pas convertible.
+  ///
+  /// Les deux relevés n'ont pas toujours le même âge : autour de l'heure
+  /// ronde, l'un peut avoir une heure d'avance. On les cale par la fin, et
+  /// une heure sans gaz connu vaut 0. Au-delà d'une heure, rien n'est montré
+  /// plutôt qu'un gaz en face de la mauvaise heure.
+  List<int> gasWhAlong(List<HourlySample> hours) {
+    if (kwhPerUnit <= 0 || hourly.isEmpty || hours.isEmpty) return const [];
+    final lag = (hours.last.hour - hourly.last.hour) % 24;
+    final shift = switch (lag) { 0 => 0, 1 => 1, 23 => -1, _ => null };
+    if (shift == null) return const [];
+    final offset = hourly.length - hours.length + shift;
+    final result = <int>[];
+    for (var i = 0; i < hours.length; i++) {
+      final j = i + offset;
+      final sample = j >= 0 && j < hourly.length ? hourly[j] : null;
+      result.add(
+        sample == null || sample.hour != hours[i].hour
+            ? 0
+            : (sample.value * kwhPerUnit * 1000).round(),
+      );
+    }
+    return result;
+  }
 
   /// Total des 24 heures, dans l'unité du compteur. `null` sans relevé.
   double? get dailyTotal =>
@@ -57,14 +104,14 @@ class UtilityMeter {
   /// Coût des 24 heures. `null` sans relevé ou sans prix.
   double? get dailyCostEur {
     final total = dailyTotal;
-    if (total == null || price <= 0) return null;
-    return (unit.toLowerCase() == 'wh' ? total / 1000 : total) * price;
+    return total == null ? null : costOf(total);
   }
 
   Map<String, dynamic> toJson() => {
     'kind': kind.name,
     'unit': unit,
     'price': price,
+    if (kwhCoefficient > 0) 'kwh': kwhCoefficient,
     'hourly': hourly.map((s) => s.toJson()).toList(),
   };
 
@@ -72,6 +119,7 @@ class UtilityMeter {
     kind: json['kind'] == 'water' ? UtilityKind.water : UtilityKind.gas,
     unit: json['unit'] as String? ?? '',
     price: (json['price'] as num?)?.toDouble() ?? 0,
+    kwhCoefficient: (json['kwh'] as num?)?.toDouble() ?? 0,
     hourly:
         (json['hourly'] as List?)
             ?.map((e) => UtilitySample.fromJson(e as Map<String, dynamic>))
@@ -133,6 +181,10 @@ class EnergyExtras {
   final Map<String, int> subMeterColors;
 
   final List<UtilityMeter> utilities;
+
+  /// Le compteur de gaz, s'il y en a un.
+  UtilityMeter? get gas =>
+      utilities.where((m) => m.kind == UtilityKind.gas).firstOrNull;
 
   /// Prix du kWh saisi sur la box pour chaque index tarifaire, indexé par
   /// l'attribut Metering (256, 258…). Vide si aucun prix n'est saisi.
@@ -932,6 +984,23 @@ class EnergyDetailService {
       return legacy!.where((m) => m.kind == kind).firstOrNull?.ieee;
     }
 
+    // Le coefficient de la facture de gaz (v3.3) n'est pas dans la
+    // configuration de l'énergie : la page de la box le lit ici aussi.
+    Future<double> gasCoefficient() async {
+      final body = await get('/api/config/general');
+      try {
+        return body == null
+            ? 0
+            : parseUtilityConfig(body)
+                    .where((m) => m.kind == UtilityKind.gas)
+                    .firstOrNull
+                    ?.kwhCoefficient ??
+                0;
+      } catch (_) {
+        return 0;
+      }
+    }
+
     final utilities = <UtilityMeter>[];
     for (final (kind, found) in [
       (UtilityKind.gas, config.gas),
@@ -944,12 +1013,20 @@ class EnergyDetailService {
         if (ieee == null) continue;
         meter = ApiMeter(ieee, meter.price, meter.coefficient, meter.unit);
       }
+      final energy = const {'wh', 'kwh', 'kw'}.contains(
+        meter.unit.toLowerCase(),
+      );
+      final kwh =
+          kind == UtilityKind.gas && !energy
+              ? await gasCoefficient()
+              : 0.0;
       final chart = await get('/loadEnergyChart?IEEE=${meter.ieee}&time=hour');
       utilities.add(
         UtilityMeter(
           kind: kind,
           unit: meter.unit,
           price: meter.price,
+          kwhCoefficient: kwh,
           hourly:
               chart == null
                   ? const []
@@ -1086,6 +1163,7 @@ class EnergyDetailService {
             kind: meter.kind,
             unit: meter.unit,
             price: meter.price,
+            kwhCoefficient: meter.kwhCoefficient,
             hourly: hourly,
           ),
         );
@@ -1335,6 +1413,8 @@ class EnergyDetailService {
           // Un coefficient absent ou nul effacerait toute la série.
           coefficient: coefficient > 0 ? coefficient : 1,
           price: _number(decoded['tarif$suffix']),
+          kwhCoefficient:
+              kind == UtilityKind.gas ? _number(decoded['kwhGaz']) : 0,
         ),
       );
     }
@@ -1438,7 +1518,11 @@ class UtilityConfig {
   final double coefficient;
   final double price;
 
+  /// kWh par unité de gaz ; 0 s'il n'est pas saisi.
+  final double kwhCoefficient;
+
   const UtilityConfig({
+    this.kwhCoefficient = 0,
     required this.kind,
     required this.ieee,
     required this.unit,

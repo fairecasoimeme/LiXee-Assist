@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:path_drawing/path_drawing.dart';
@@ -223,6 +224,7 @@ class TvEnergyTab extends StatelessWidget {
                               contract: s.contract,
                               subMeterColors:
                                   extras?.subMeterColors ?? const {},
+                              gas: extras?.gas,
                             ),
                           ),
                         ),
@@ -578,7 +580,12 @@ class TvHourlyChart extends StatelessWidget {
   /// Températures à tracer par-dessus, par heure de la journée.
   final List<HourlyTemperature> temperatures;
 
+  /// Compteur de gaz, empilé sur l'électricité si la box sait le convertir
+  /// en kWh, comme sur sa page.
+  final UtilityMeter? gas;
+
   const TvHourlyChart({
+    this.gas,
     this.temperatures = const [],
     super.key,
     required this.samples,
@@ -603,6 +610,21 @@ class TvHourlyChart extends StatelessWidget {
       contract: contract,
       subMeterColors: subMeterColors,
     );
+    final gasWh = gas?.gasWhAlong(samples) ?? const <int>[];
+    final legend = [
+      for (final entry in series)
+        (
+          entry.color,
+          entry.label,
+          samples.fold<int>(0, (sum, s) => sum + entry.wh(s)),
+        ),
+      if (gasWh.any((wh) => wh > 0))
+        (
+          TvUtilityTile.colorOf(UtilityKind.gas),
+          'Gaz',
+          gasWh.fold<int>(0, (sum, wh) => sum + wh),
+        ),
+    ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -618,6 +640,7 @@ class TvHourlyChart extends StatelessWidget {
                   legendSize,
                   selected,
                   temperatures,
+                  gasWh,
                 ),
               );
               final select = onSelect;
@@ -673,13 +696,13 @@ class TvHourlyChart extends StatelessWidget {
         ],
         // Une seule série n'a rien à distinguer : la légende ne dirait que
         // ce que le total dit déjà.
-        if (series.length > 1) ...[
+        if (legend.length > 1 || gasWh.any((wh) => wh > 0)) ...[
           const SizedBox(height: 4),
           Wrap(
             spacing: legendSize,
             runSpacing: 2,
             children: [
-              for (final entry in series)
+              for (final (color, label, wh) in legend)
                 Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -687,13 +710,13 @@ class TvHourlyChart extends StatelessWidget {
                       width: legendSize * 0.7,
                       height: legendSize * 0.7,
                       decoration: BoxDecoration(
-                        color: entry.color,
+                        color: color,
                         borderRadius: BorderRadius.circular(3),
                       ),
                     ),
                     SizedBox(width: legendSize * 0.4),
                     Text(
-                      '${entry.label} ${tvNumber(samples.fold<int>(0, (sum, s) => sum + entry.wh(s)) / 1000, decimals: 1)} kWh',
+                      '$label ${tvNumber(wh / 1000, decimals: 1)} kWh',
                       style: TextStyle(
                         fontSize: legendSize - 1,
                         color: TvColors.muted,
@@ -762,6 +785,9 @@ class _BarsPainter extends CustomPainter {
   final int? selected;
   final List<HourlyTemperature> temperatures;
 
+  /// Le gaz de chaque heure, en Wh ; vide s'il n'est pas affiché.
+  final List<int> gasWh;
+
   _BarsPainter(
     this.samples,
     this.series,
@@ -769,7 +795,10 @@ class _BarsPainter extends CustomPainter {
     this.textSize, [
     this.selected,
     this.temperatures = const [],
+    this.gasWh = const [],
   ]);
+
+  int _gas(int index) => index < gasWh.length ? gasWh[index] : 0;
 
   /// Une couleur par sonde, qui ne se confond avec aucun tarif.
   static Color temperatureColor(int index) =>
@@ -859,7 +888,10 @@ class _BarsPainter extends CustomPainter {
     // La ligne du budget fixe aussi l'échelle : elle doit rester visible
     // quand la consommation est faible.
     final up = math.max(
-      samples.fold<int>(1, (m, s) => math.max(m, s.wh)),
+      samples.indexed.fold<int>(
+        1,
+        (m, e) => math.max(m, e.$2.wh + _gas(e.$1)),
+      ),
       ((budgetWh ?? 0) * 1.15).round(),
     );
     final down = samples.fold<int>(0, (m, s) => math.max(m, s.productionWh));
@@ -929,7 +961,13 @@ class _BarsPainter extends CustomPainter {
       final covered = parts.fold<int>(0, (sum, p) => sum + p.$2);
       if (s.wh > covered) parts.add((TvColors.focus, s.wh - covered));
 
-      final total = math.min(math.max(s.wh, covered), up) * scale;
+      // Le gaz par-dessus l'électricité, qui garde ainsi sa hauteur.
+      final gas = _gas(i);
+      if (gas > 0) {
+        parts.add((TvUtilityTile.colorOf(UtilityKind.gas), gas));
+      }
+
+      final total = math.min(math.max(s.wh, covered) + gas, up) * scale;
       canvas.save();
       canvas.clipRRect(
         RRect.fromRectAndCorners(
@@ -986,7 +1024,8 @@ class _BarsPainter extends CustomPainter {
       }
       final label = TextPainter(
         text: TextSpan(
-          text: 'Budget',
+          // Il ne compte que l'électricité.
+          text: gasWh.any((wh) => wh > 0) ? 'Budget élec.' : 'Budget',
           style: TextStyle(
             fontSize: textSize - 2,
             color: TvColors.warn,
@@ -1007,6 +1046,7 @@ class _BarsPainter extends CustomPainter {
       old.samples != samples ||
       old.series.length != series.length ||
       old.budgetWh != budgetWh ||
+      !listEquals(old.gasWh, gasWh) ||
       old.selected != selected;
 }
 
@@ -1405,7 +1445,26 @@ String tvReadingValue(DeviceReading r) {
 /// réglage du module (« Window covering type », « Config status »).
 List<DeviceReading> tvShownReadings(DeviceSnapshot d) {
   final shown = d.readings.where((r) => r.value != null).toList();
-  if (!d.ip) return shown;
+  if (!d.ip) {
+    // Le mode d'un fil pilote, puis la puissance : elle dit plus que la
+    // tension ou l'index, que les gabarits citent souvent avant elle.
+    final mode = shown
+            .where((r) => r.cluster == 'FC00' && r.text != null)
+            .firstOrNull;
+    final watts = shown.where((r) => r.unit == 'W');
+    final power =
+        watts
+            .where((r) => r.name.toLowerCase().contains('total'))
+            .firstOrNull ??
+        watts.firstOrNull;
+    final lead = [
+      if (mode != null) mode,
+      if (power != null &&
+          (mode != null || _behindPower.contains(shown.first.unit)))
+        power,
+    ];
+    return [...lead, ...shown.where((r) => !lead.contains(r))];
+  }
   // Un appareil IP donne d'abord son état en mots (« En charge », « En
   // ligne ») : c'est ce qu'on vient y lire.
   final state = shown.indexWhere(
@@ -1416,13 +1475,23 @@ List<DeviceReading> tvShownReadings(DeviceSnapshot d) {
       : [shown[state], ...shown.take(state), ...shown.skip(state + 1)];
 }
 
+/// Unités qui passent après une puissance.
+const _behindPower = {'V', 'A', 'mA', 'Wh', 'kWh'};
+
 /// Nom d'une lecture, en clair.
 String tvReadingName(DeviceReading r) => r.label ?? tvReadingLabel(r.name);
 
-/// Se comprend sans son nom : une température, ou un état en mots.
+/// Se comprend sans son nom : une température, une puissance en watts, ou un
+/// état en mots.
 bool tvSpeaksForItself(DeviceReading r) =>
     tvSelfExplanatory.contains(r.name) ||
-    (r.text != null && r.unit == null && !const {'Oui', 'Non'}.contains(r.text));
+    (r.text != null &&
+        r.unit == null &&
+        // Un mode de fil pilote garde son nom : « Mode Confort ».
+        r.cluster != 'FC00' &&
+        // Une sortie parmi d'autres aussi : « L1 Allumé ».
+        (r.cluster != '0006' || r.label == null || r.label == 'État') &&
+        !const {'Oui', 'Non'}.contains(r.text));
 
 /// Grandeurs qu'on comprend sans leur nom, à leur unité.
 const tvSelfExplanatory = {
@@ -1430,6 +1499,9 @@ const tvSelfExplanatory = {
   'temperature',
   'Temperature',
   'local_temperature',
+  'Puissance',
+  'Puissance active',
+  'Puissance totale',
 };
 
 /// Le compteur Linky a son propre onglet : le répéter ici n'apporte que des

@@ -13,6 +13,7 @@ import '../services/proxy_server.dart';
 import '../main.dart' show TVDetector, boxListChanged;
 import '../tv/tv_theme.dart' show isMenuKey, isSelectKey;
 import '../tv/tv_web_navigation.dart';
+import 'app_theme.dart';
 
 class WebViewDeviceScreen extends StatefulWidget {
   final String deviceEntry;
@@ -495,10 +496,10 @@ class _WebViewDeviceScreenState extends State<WebViewDeviceScreen> {
 
   Widget _buildLoadingOverlay() {
     return Container(
-      color: Colors.white,
+      color: context.colors.page,
       child: Center(
         child: CircularProgressIndicator(
-          valueColor: AlwaysStoppedAnimation<Color>(Color(0xFF1B75BC)),
+          valueColor: AlwaysStoppedAnimation<Color>(context.colors.accent),
           strokeWidth: 3,
         ),
       ),

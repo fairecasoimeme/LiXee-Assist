@@ -75,6 +75,25 @@ Future<void> _pumpMonth(
 );
 
 void main() {
+  testWidgets('talon : chaque bout porte l\'heure de sa barre', (tester) async {
+    // De 1 h à 23 h : la dernière barre est celle de 23 h, pas de « 24 h ».
+    final hours = [
+      for (var h = 1; h < 24; h++) '[$h, ${h == 9 ? 300 : 900}, 0]',
+    ];
+    await _pump(
+      tester,
+      const EnergyExtras().withAdvice(
+        BoxAdvice.parse(
+          '{"at":1,"alerts":[],"baseLoad":{"w":300,"hour":9,'
+          '"hours":[${hours.join(',')}]}}',
+        ),
+      ),
+    );
+    final bars = tester.widget<PanelMiniBars>(find.byType(PanelMiniBars).first);
+    expect(bars.values, hasLength(23));
+    expect(bars.labels, ['1 h', '23 h']);
+  });
+
   testWidgets('budget : tenu, bientôt dépassé, déjà dépassé', (tester) async {
     await _pumpMonth(tester, const MonthOutlook(90, 180, euros: true));
     expect(find.textContaining('vous tenez votre budget'), findsOneWidget);

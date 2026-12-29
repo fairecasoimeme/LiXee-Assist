@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../panel/app_mode.dart';
+import 'app_theme.dart';
 
 /// Réglage des deux modes d'affichage, depuis l'interface normale : lequel
 /// s'ouvre au lancement, et les options de chacun.
@@ -12,8 +13,6 @@ class DisplayModeScreen extends StatefulWidget {
 }
 
 class _DisplayModeScreenState extends State<DisplayModeScreen> {
-  static const _blue = Color(0xFF1B75BC);
-
   /// Applique un réglage, puis redessine l'écran avec sa nouvelle valeur.
   Future<void> _set(Future<void> Function() change) async {
     await change();
@@ -30,7 +29,7 @@ class _DisplayModeScreenState extends State<DisplayModeScreen> {
       children: [
         Row(
           children: [
-            Icon(icon, color: _blue),
+            Icon(icon, color: context.colors.accent),
             const SizedBox(width: 10),
             Text(
               title,
@@ -39,7 +38,7 @@ class _DisplayModeScreenState extends State<DisplayModeScreen> {
           ],
         ),
         const SizedBox(height: 6),
-        Text(text, style: TextStyle(color: Colors.grey.shade700)),
+        Text(text, style: TextStyle(color: context.colors.grey(700))),
       ],
     ),
   );
@@ -58,7 +57,7 @@ class _DisplayModeScreenState extends State<DisplayModeScreen> {
           RadioListTile<bool>(
             value: false,
             groupValue: AppMode.startInKiosk,
-            activeColor: _blue,
+            activeColor: context.colors.accent,
             title: const Text('Mode normal'),
             subtitle: const Text(
               "La liste de vos box et leur interface complète : pour le "
@@ -69,7 +68,7 @@ class _DisplayModeScreenState extends State<DisplayModeScreen> {
           RadioListTile<bool>(
             value: true,
             groupValue: AppMode.startInKiosk,
-            activeColor: _blue,
+            activeColor: context.colors.accent,
             title: const Text('Mode kiosque'),
             subtitle: const Text(
               'Un tableau de bord à gros boutons : pour une tablette ou un '
@@ -88,7 +87,7 @@ class _DisplayModeScreenState extends State<DisplayModeScreen> {
           ),
           SwitchListTile(
             value: AppMode.kioskKeepAwake,
-            activeColor: _blue,
+            activeColor: context.colors.accent,
             title: const Text('Écran toujours allumé'),
             subtitle: const Text(
               "L'écran ne se met pas en veille tant que le kiosque est "
@@ -98,7 +97,7 @@ class _DisplayModeScreenState extends State<DisplayModeScreen> {
           ),
           SwitchListTile(
             value: AppMode.kioskFullscreen,
-            activeColor: _blue,
+            activeColor: context.colors.accent,
             title: const Text('Plein écran'),
             subtitle: const Text(
               "Masque la barre d'état et les boutons du système.",
@@ -147,7 +146,8 @@ class _DisplayModeScreenState extends State<DisplayModeScreen> {
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
             child: FilledButton.icon(
               style: FilledButton.styleFrom(
-                backgroundColor: _blue,
+                backgroundColor: AppColors.brand,
+                foregroundColor: Colors.white,
                 minimumSize: const Size.fromHeight(48),
               ),
               icon: const Icon(Icons.dashboard_outlined),
@@ -155,12 +155,12 @@ class _DisplayModeScreenState extends State<DisplayModeScreen> {
               onPressed: _openKiosk,
             ),
           ),
-          const Padding(
-            padding: EdgeInsets.fromLTRB(16, 8, 16, 0),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
             child: Text(
               'Pour en revenir : la roue dentée du kiosque, puis « Revenir au '
               'mode normal ».',
-              style: TextStyle(fontSize: 13, color: Colors.grey),
+              style: TextStyle(fontSize: 13, color: context.colors.muted),
             ),
           ),
           const Divider(height: 32),
@@ -172,7 +172,7 @@ class _DisplayModeScreenState extends State<DisplayModeScreen> {
           ),
           SwitchListTile(
             value: AppMode.normalKeepAwake,
-            activeColor: _blue,
+            activeColor: context.colors.accent,
             title: const Text('Écran toujours allumé'),
             subtitle: const Text(
               "L'écran ne se met pas en veille tant que l'application est "
