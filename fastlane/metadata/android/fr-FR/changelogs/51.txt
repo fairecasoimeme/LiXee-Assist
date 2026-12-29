@@ -1,0 +1,6 @@
+• Mode sombre : l'application suit le réglage du téléphone.
+• Gaz en kWh sur le graphe de consommation, avec l'électricité (compteur en kWh, ou coefficient de la facture saisi sur la box).
+• Le graphe ne reste plus vide après un échec passager.
+• Appareils : chaque tuile dit ce que fait l'appareil, « Allumé » ou « Éteint ».
+• Consommation de fond : la bonne heure sous chaque barre.
+• Barre d'état lisible sur les anciens Android.
